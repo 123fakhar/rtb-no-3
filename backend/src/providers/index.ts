@@ -1,5 +1,5 @@
 import type { ProviderAdapter } from "./types";
-import { createGenericAdapter, defaultInterpret, interpretCallisto, interpretCallGrid, interpretMoja, interpretNextgen } from "./generic";
+import { createGenericAdapter, defaultInterpret, interpretCallisto, interpretCallGrid, interpretMoja, interpretNextgen, interpretRingba } from "./generic";
 
 /**
  * One adapter per supported buyer platform. Adding a provider is a single
@@ -12,6 +12,7 @@ export const providers: Record<string, ProviderAdapter> = {
     label: "Ringba",
     apiKeyParam: "key",
     fields: [{ key: "rtbId", label: "RTB ID" }],
+    interpret: interpretRingba,
   }),
   retreaver: createGenericAdapter({
     key: "retreaver",

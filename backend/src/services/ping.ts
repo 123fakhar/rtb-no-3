@@ -129,6 +129,21 @@ export async function executePing(input: PingInput) {
     };
   }
 
+  if (result.accepted && rtbConfig.provider === "trackdrive") {
+    const posted = await postTrackdriveForwarding(
+      (rtbConfig.extra as Record<string, unknown>) ?? {},
+      lead.phone,
+      result.responseBody,
+    );
+    if (posted) {
+      result.accepted = posted.accepted;
+      result.bid = posted.bid ?? result.bid;
+      result.trackingNumber = posted.trackingNumber;
+      result.rejectReason = posted.accepted ? null : posted.rejectReason;
+      result.responseBody = { ping: result.responseBody, post: posted.responseBody };
+    }
+  }
+
   const dialer = dialerNumberFromConfig((rtbConfig.extra as Record<string, unknown>) ?? {});
   if (result.accepted && dialer && (rtbConfig.provider === "nextgen" || !result.trackingNumber)) {
     result.trackingNumber = dialer;
@@ -168,6 +183,73 @@ export async function executePing(input: PingInput) {
   });
 
   return ping;
+}
+
+/** Some TrackDrive webhooks only return the transfer number from the post. */
+async function postTrackdriveForwarding(
+  extra: Record<string, unknown>,
+  phone: string,
+  pingBody: unknown,
+): Promise<{ accepted: boolean; bid: number | null; trackingNumber: string | null; rejectReason: string | null; responseBody: unknown } | null> {
+  const postEndpoint = typeof extra.postEndpoint === "string" ? extra.postEndpoint.trim() : "";
+  if (!postEndpoint.startsWith("http")) return null;
+  const body = (pingBody ?? {}) as Record<string, unknown>;
+  const buyers = Array.isArray(body.buyers) ? (body.buyers as Record<string, unknown>[]) : [];
+  const pingId =
+    (typeof body.try_all_buyers_ping_id === "string" && body.try_all_buyers_ping_id) ||
+    (typeof buyers[0]?.ping_id === "string" ? String(buyers[0].ping_id) : "");
+  if (!pingId) return null;
+
+  const digits = phone.replace(/\D/g, "");
+  const caller = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+  const url = new URL(postEndpoint);
+  url.searchParams.set("ping_id", pingId);
+  if (caller.length === 10) url.searchParams.set("caller_id", caller);
+  if (typeof extra.trafficSourceId === "string" && extra.trafficSourceId) {
+    url.searchParams.set("traffic_source_id", extra.trafficSourceId);
+  }
+  if (typeof extra.postedTrackdriveNumber === "string" && extra.postedTrackdriveNumber) {
+    url.searchParams.set("trackdrive_number", extra.postedTrackdriveNumber);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), appConfig.requestTimeoutMs);
+  try {
+    const res = await fetch(url, { method: "POST", signal: controller.signal });
+    const text = await res.text();
+    let responseBody: unknown = null;
+    try {
+      responseBody = text ? JSON.parse(text) : null;
+    } catch {
+      responseBody = { raw: text.slice(0, 4000) };
+    }
+    const posted = (responseBody ?? {}) as Record<string, unknown>;
+    const accepted = res.status < 400 && posted.success !== false && posted.status !== "rejected";
+    const forwarding =
+      (typeof posted.forwarding_number === "string" && posted.forwarding_number) ||
+      (typeof posted.forwarding_number_sip_address === "string" && posted.forwarding_number_sip_address) ||
+      null;
+    const offer = Array.isArray(posted.buyers) ? (posted.buyers[0] as Record<string, unknown> | undefined) : undefined;
+    const payout = Number(offer?.offer_conversion_payout);
+    const errors = Array.isArray(posted.errors) ? posted.errors.map(String).join("; ") : "";
+    return {
+      accepted: accepted && Boolean(forwarding),
+      bid: Number.isFinite(payout) ? payout : null,
+      trackingNumber: forwarding,
+      rejectReason: accepted && forwarding ? null : errors || (typeof posted.status === "string" ? posted.status : "No transfer number"),
+      responseBody,
+    };
+  } catch (err) {
+    return {
+      accepted: false,
+      bid: null,
+      trackingNumber: null,
+      rejectReason: err instanceof Error ? err.message : "Post failed",
+      responseBody: { error: "Post failed" },
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** TrackDrive caller-number bids reserve the campaign DID. That is the number to dial. */

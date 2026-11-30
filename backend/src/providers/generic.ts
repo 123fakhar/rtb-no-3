@@ -160,16 +160,34 @@ export function createGenericAdapter(opts: {
       }
 
       if (ctx.provider === "callgrid") {
-        const caller = e164Phone(ctx.lead.phone);
-        const postal = postalCode(ctx.lead.zip);
-        const configuredSub = pairs.find((pair) => pair.key === "SubPublisherid")?.value || "";
-        const sub = configuredSub || extraValue("publisherId", "subPublisherId") || "Seagulls";
-        const pstn = pairs.find((pair) => pair.key.toLowerCase() === "pstn")?.value || "true";
-        pairs.length = 0;
-        if (caller) pairs.push({ key: "CallerId", value: caller });
-        if (postal) pairs.push({ key: "InboundZipCode", value: postal });
-        if (sub) pairs.push({ key: "SubPublisherid", value: sub });
-        if (pstn) pairs.push({ key: "pstn", value: pstn });
+        const integration = extraValue("integration");
+        if (integration === "1800ins-auto") {
+          // 1-800-Insurance auto calls: CallerId is 10 digits with no country code.
+          const caller = tenDigitPhone(ctx.lead.phone);
+          const postal = postalCode(ctx.lead.zip);
+          const state = ctx.lead.state && ctx.lead.state !== "undefined" ? ctx.lead.state.trim().toUpperCase() : "";
+          const sub = extraValue("subId", "publisherId") || "Seagulls";
+          const traffic = extraValue("trafficType");
+          pairs.length = 0;
+          if (caller.length === 10) pairs.push({ key: "CallerId", value: caller });
+          if (postal) pairs.push({ key: "zip", value: postal });
+          if (/^[A-Z]{2}$/.test(state)) pairs.push({ key: "state", value: state });
+          if (sub) pairs.push({ key: "sub_id", value: sub });
+          if (traffic) pairs.push({ key: "traffic_type", value: traffic });
+          // CallGrid returns a SIP address unless this is set. The DID is dynamicPhoneNumber.
+          pairs.push({ key: "pstn", value: "true" });
+        } else {
+          const caller = e164Phone(ctx.lead.phone);
+          const postal = postalCode(ctx.lead.zip);
+          const configuredSub = pairs.find((pair) => pair.key === "SubPublisherid")?.value || "";
+          const sub = configuredSub || extraValue("publisherId", "subPublisherId") || "Seagulls";
+          const pstn = pairs.find((pair) => pair.key.toLowerCase() === "pstn")?.value || "true";
+          pairs.length = 0;
+          if (caller) pairs.push({ key: "CallerId", value: caller });
+          if (postal) pairs.push({ key: "InboundZipCode", value: postal });
+          if (sub) pairs.push({ key: "SubPublisherid", value: sub });
+          if (pstn) pairs.push({ key: "pstn", value: pstn });
+        }
       }
       // Reference buyers are called with the query string on the URL.
       // POST transfers use that same URL and an empty body.
@@ -213,16 +231,16 @@ const CALLGRID_CODES: Record<number, string> = {
   4001: "Disabled or unknown Grid ID",
   4002: "Campaign, source, or grid is paused",
   4003: "Invalid caller ID",
-  4004: "No destinations available",
+  4004: "Cap reached",
   4005: "Duplicate caller",
   4006: "No phone numbers available",
   4007: "Caller blocked",
   4008: "Duplicate bid",
-  4009: "Failed tag rules",
+  4009: "No buyer for this data",
   4010: "Bid not found",
   4011: "Bid expired",
   4012: "Bid does not require confirmation",
-  4013: "All destinations closed",
+  4013: "All buyers closed",
   5001: "Rate limit exceeded",
 };
 
@@ -360,6 +378,25 @@ export const interpretMoja: Interpret = (body, httpStatus) => {
     bid: Number.isFinite(payout) ? payout : null,
     trackingNumber: accepted ? number : null,
     rejectReason: accepted ? null : message || reason || (b.success === false ? "No eligible route" : httpStatus >= 400 ? `HTTP ${httpStatus}` : "No eligible route"),
+  };
+};
+
+/** Ringba accepts only a positive bid with no reject reason. A zero bid is a decline. */
+export const interpretRingba: Interpret = (body, httpStatus) => {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const bidNum = Number(b.bidAmount ?? b.bid);
+  const phone =
+    (typeof b.phoneNumber === "string" && b.phoneNumber) ||
+    (typeof b.phoneNumberNoPlus === "string" && b.phoneNumberNoPlus) ||
+    (typeof b.sipAddress === "string" && b.sipAddress) ||
+    null;
+  const reject = typeof b.rejectReason === "string" ? b.rejectReason.trim() : "";
+  const accepted = httpStatus < 400 && !reject && Number.isFinite(bidNum) && bidNum > 0;
+  return {
+    accepted,
+    bid: accepted ? bidNum : null,
+    trackingNumber: accepted ? phone : null,
+    rejectReason: accepted ? null : reject || (httpStatus >= 400 ? `HTTP ${httpStatus}` : "No bid"),
   };
 };
 

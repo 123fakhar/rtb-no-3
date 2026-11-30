@@ -147,9 +147,9 @@ export function TransactionsView() {
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap font-mono text-xs">
+                      <td className="py-3.5 px-4 font-mono text-xs max-w-xs">
                         {isReserved && t.trackingNumber ? (
-                          <span className="text-blue-600 font-bold">{t.trackingNumber}</span>
+                          <span className="text-blue-600 font-bold break-all">{t.trackingNumber}</span>
                         ) : (
                           <span className="text-rose-600 font-medium">{t.rejectReason || "Rejected"}</span>
                         )}

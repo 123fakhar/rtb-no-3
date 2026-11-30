@@ -140,6 +140,8 @@ export function LeadBuyerRouting({ leadId, onClose }: LeadBuyerRoutingProps) {
     return value;
   };
 
+  const isSipTarget = (value: string) => value.toLowerCase().startsWith("sip:") || value.includes("@");
+
   const saveZip = async () => {
     const next = zipDraft.trim();
     if (!/^\d{5}(?:-\d{4})?$/.test(next) || next === data?.lead?.zip) return;
@@ -424,9 +426,9 @@ export function LeadBuyerRouting({ leadId, onClose }: LeadBuyerRoutingProps) {
                     </div>
 
                     {isAccepted && item.trackingNumber && (
-                      <div className="mt-2 font-mono text-xs font-bold text-emerald-600 flex items-center gap-1.5 bg-emerald-50/60 px-2.5 py-1 rounded-lg">
-                        <Phone className="w-3.5 h-3.5" />
-                        <span>{formatTracking(item.trackingNumber)}</span>
+                      <div className="mt-2 font-mono text-xs font-bold text-emerald-600 flex items-start gap-1.5 bg-emerald-50/60 px-2.5 py-1 rounded-lg">
+                        <Phone className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span className="break-all">{formatTracking(item.trackingNumber)}</span>
                       </div>
                     )}
 
@@ -519,26 +521,35 @@ export function LeadBuyerRouting({ leadId, onClose }: LeadBuyerRoutingProps) {
               {selectedPing.status === "RESERVED" ? (
                 <div className="bg-blue-50 border border-blue-100 rounded-2xl px-5 py-6 text-center">
                   <span className="text-[11px] uppercase tracking-[0.18em] font-semibold text-slate-500">
-                    Tracking number
+                    {selectedPing.trackingNumber && isSipTarget(selectedPing.trackingNumber)
+                      ? "SIP transfer address"
+                      : "Tracking number"}
                   </span>
-                  <div className="mt-2 flex items-center justify-center gap-2">
-                    <Phone className="w-5 h-5 text-blue-600" />
-                    <span className="text-2xl font-bold text-blue-600 tracking-tight">
-                      {selectedPing.trackingNumber
-                        ? formatTracking(selectedPing.trackingNumber)
-                        : "Accepted"}
-                    </span>
-                    {selectedPing.trackingNumber && (
-                      <button
-                        onClick={() => handleCopy(selectedPing.trackingNumber)}
-                        className="p-1.5 text-slate-400 hover:text-blue-600"
-                        title="Copy number"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                  {copiedText && <span className="text-[11px] text-emerald-600 font-bold">Copied for the dialer</span>}
+                  {selectedPing.trackingNumber && isSipTarget(selectedPing.trackingNumber) ? (
+                    <p className="mt-3 text-left text-sm font-mono font-semibold text-blue-700 break-all select-all leading-relaxed">
+                      {selectedPing.trackingNumber}
+                    </p>
+                  ) : (
+                    <div className="mt-2 flex items-center justify-center gap-2">
+                      <Phone className="w-5 h-5 text-blue-600 shrink-0" />
+                      <span className="text-2xl font-bold text-blue-600 tracking-tight break-all">
+                        {selectedPing.trackingNumber
+                          ? formatTracking(selectedPing.trackingNumber)
+                          : "Accepted"}
+                      </span>
+                    </div>
+                  )}
+                  {selectedPing.trackingNumber && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(selectedPing.trackingNumber)}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {isSipTarget(selectedPing.trackingNumber) ? "Copy SIP address" : "Copy number"}
+                    </button>
+                  )}
+                  {copiedText && <div className="mt-2 text-[11px] text-emerald-600 font-bold">Copied</div>}
                   {selectedPing.bid != null && (
                     <div className="mt-2 text-lg font-semibold text-emerald-600">
                       Payout: ${Number(selectedPing.bid).toFixed(2)}
@@ -546,7 +557,9 @@ export function LeadBuyerRouting({ leadId, onClose }: LeadBuyerRoutingProps) {
                   )}
                   {selectedPing.trackingNumber && (
                     <p className="mt-2 text-xs text-slate-500">
-                      Dial this number so the customer can talk to the buyer.
+                      {isSipTarget(selectedPing.trackingNumber)
+                        ? "Transfer the call to this SIP address. This buyer does not return a phone number."
+                        : "Dial this number so the customer can talk to the buyer."}
                     </p>
                   )}
                 </div>
