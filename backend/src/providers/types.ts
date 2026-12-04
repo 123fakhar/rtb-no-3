@@ -13,7 +13,7 @@ export interface ProviderContext {
   headers: Record<string, string>;
   extra: Record<string, unknown>;
   campaignDefaults: Record<string, string>;
-  lead: { phone: string; zip: string; state: string };
+  lead: { phone: string; zip: string; state: string; details?: Record<string, string> };
 }
 
 export interface ProviderResult {

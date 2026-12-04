@@ -154,6 +154,7 @@ model Lead {
   phone      String
   zip        String
   state      String
+  details    Json?
   campaignId String?
   campaign   Campaign?  @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   agentId    String

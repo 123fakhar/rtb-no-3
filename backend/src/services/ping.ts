@@ -3,6 +3,7 @@ import { config as appConfig } from "../config";
 import { HttpError } from "../lib/http";
 import { prisma } from "../lib/prisma";
 import { getProvider } from "../providers";
+import { trackdriveDetailPairs } from "../providers/generic";
 import type { ParamPair, ProviderResult } from "../providers/types";
 import { reviewedBuyerBlocksForPhone } from "./sale";
 
@@ -48,7 +49,7 @@ export async function executePing(input: PingInput) {
       extra: (rtbConfig.extra as Record<string, unknown>) ?? {},
     campaignDefaults: ((rtbConfig as RtbConfig & { campaign?: { defaults?: Record<string, string> | null } | null }).campaign
       ?.defaults as Record<string, string>) ?? {},
-      lead: { phone: lead.phone, zip: lead.zip, state: lead.state },
+      lead: { phone: lead.phone, zip: lead.zip, state: lead.state, details: detailRecord(lead.details) },
     });
 
     if (!built.url || !built.url.startsWith("http")) {
@@ -132,7 +133,7 @@ export async function executePing(input: PingInput) {
   if (result.accepted && rtbConfig.provider === "trackdrive") {
     const posted = await postTrackdriveForwarding(
       (rtbConfig.extra as Record<string, unknown>) ?? {},
-      lead.phone,
+      lead,
       result.responseBody,
     );
     if (posted) {
@@ -186,9 +187,19 @@ export async function executePing(input: PingInput) {
 }
 
 /** Some TrackDrive webhooks only return the transfer number from the post. */
+function detailRecord(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const details: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof item === "string" && item.trim()) details[key] = item.trim();
+    else if (typeof item === "number" && Number.isFinite(item)) details[key] = String(item);
+  }
+  return details;
+}
+
 async function postTrackdriveForwarding(
   extra: Record<string, unknown>,
-  phone: string,
+  lead: { phone: string; zip: string; state: string; details: unknown },
   pingBody: unknown,
 ): Promise<{ accepted: boolean; bid: number | null; trackingNumber: string | null; rejectReason: string | null; responseBody: unknown } | null> {
   const postEndpoint = typeof extra.postEndpoint === "string" ? extra.postEndpoint.trim() : "";
@@ -200,8 +211,9 @@ async function postTrackdriveForwarding(
     (typeof buyers[0]?.ping_id === "string" ? String(buyers[0].ping_id) : "");
   if (!pingId) return null;
 
-  const digits = phone.replace(/\D/g, "");
+  const digits = lead.phone.replace(/\D/g, "");
   const caller = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+  const details = detailRecord(lead.details);
   const url = new URL(postEndpoint);
   url.searchParams.set("ping_id", pingId);
   if (caller.length === 10) url.searchParams.set("caller_id", caller);
@@ -210,6 +222,11 @@ async function postTrackdriveForwarding(
   }
   if (typeof extra.postedTrackdriveNumber === "string" && extra.postedTrackdriveNumber) {
     url.searchParams.set("trackdrive_number", extra.postedTrackdriveNumber);
+  }
+  if (lead.zip) url.searchParams.set("zip", lead.zip.slice(0, 5));
+  if (lead.state) url.searchParams.set("state", lead.state.trim().toUpperCase());
+  for (const [key, value] of trackdriveDetailPairs(details)) {
+    url.searchParams.set(key, value);
   }
 
   const controller = new AbortController();

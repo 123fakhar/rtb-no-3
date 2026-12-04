@@ -56,6 +56,9 @@ export function createGenericAdapter(opts: {
           if (callerId >= 0) pairs[callerId] = { key: "caller_id", value: caller };
           else pairs.push({ key: "caller_id", value: caller });
         }
+        for (const [key, value] of trackdriveDetailPairs(ctx.lead.details)) {
+          if (value && !has(key)) pairs.push({ key, value });
+        }
       }
 
       if (ctx.provider === "intelhouse") {
@@ -161,8 +164,27 @@ export function createGenericAdapter(opts: {
 
       if (ctx.provider === "callgrid") {
         const integration = extraValue("integration");
-        if (integration === "1800ins-auto") {
-          // 1-800-Insurance auto calls: CallerId is 10 digits with no country code.
+        if (integration === "aspirant-aca") {
+          const closed = mojaClosedReason(ctx.extra);
+          if (closed) throw new Error(closed);
+          const caller = tenDigitPhone(ctx.lead.phone);
+          const postal = postalCode(ctx.lead.zip);
+          const state = ctx.lead.state && ctx.lead.state !== "undefined" ? ctx.lead.state.trim().toUpperCase() : "";
+          const allowed = Array.isArray(ctx.extra.states)
+            ? ctx.extra.states.map((item) => String(item).trim().toUpperCase())
+            : [];
+          if (allowed.length > 0 && !allowed.includes(state)) {
+            throw new Error(state ? `State ${state} is not accepted` : "State is required");
+          }
+          const sub = extraValue("subId", "publisherId") || "Seagulls";
+          pairs.length = 0;
+          if (caller.length === 10) pairs.push({ key: "CallerId", value: caller });
+          if (postal) pairs.push({ key: "ZipCode", value: postal });
+          if (/^[A-Z]{2}$/.test(state)) pairs.push({ key: "state", value: state });
+          if (sub) pairs.push({ key: "subid", value: sub });
+          pairs.push({ key: "pstn", value: "true" });
+        } else if (integration === "1800ins-auto" || integration === "1800ins-home") {
+          // 1-800-Insurance: CallerId is 10 digits with no country code.
           const caller = tenDigitPhone(ctx.lead.phone);
           const postal = postalCode(ctx.lead.zip);
           const state = ctx.lead.state && ctx.lead.state !== "undefined" ? ctx.lead.state.trim().toUpperCase() : "";
@@ -215,6 +237,24 @@ export function createGenericAdapter(opts: {
     },
     interpret: opts.interpret ?? defaultInterpret,
   };
+}
+
+const TRACKDRIVE_DETAILS: [string, string][] = [
+  ["firstName", "first_name"],
+  ["lastName", "last_name"],
+  ["age", "age"],
+  ["dob", "dob"],
+  ["address", "address"],
+  ["city", "city"],
+  ["annualIncome", "annual_income"],
+];
+
+export function trackdriveDetailPairs(details: Record<string, string> | undefined): [string, string][] {
+  if (!details) return [];
+  return TRACKDRIVE_DETAILS.flatMap(([source, key]) => {
+    const value = details[source]?.trim();
+    return value ? [[key, value] as [string, string]] : [];
+  });
 }
 
 function dig(obj: unknown, path: string[]): unknown {

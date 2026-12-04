@@ -40,6 +40,17 @@ const createLeadSchema = z.object({
     .max(2)
     .transform((s) => s.toUpperCase()),
   campaignId: z.string().optional().nullable(),
+  details: z
+    .object({
+      firstName: z.string().trim().min(1).max(80),
+      lastName: z.string().trim().min(1).max(80),
+      age: z.coerce.number().int().min(1).max(120),
+      dob: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Date of birth must be YYYY-MM-DD"),
+      address: z.string().trim().min(1).max(200),
+      city: z.string().trim().min(1).max(80),
+      annualIncome: z.coerce.number().int().min(0).max(10000000),
+    })
+    .optional(),
 });
 
 leadsRouter.get(
@@ -153,6 +164,19 @@ leadsRouter.post(
         phone: data.phone,
         zip: data.zip,
         state: data.state,
+        ...(data.details
+          ? {
+              details: {
+                firstName: data.details.firstName,
+                lastName: data.details.lastName,
+                age: String(data.details.age),
+                dob: data.details.dob,
+                address: data.details.address,
+                city: data.details.city,
+                annualIncome: String(data.details.annualIncome),
+              },
+            }
+          : {}),
         campaignId,
         agentId: req.user!.id,
         score: 0,
