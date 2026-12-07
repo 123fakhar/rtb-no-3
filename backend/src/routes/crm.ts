@@ -4,8 +4,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { asyncHandler, HttpError } from "../lib/http";
 import { isCloserRole, requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
-import { periodStart, shiftKey, shiftParts } from "../lib/pkt";
-import { entryWhen, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterFromHistory } from "../lib/records";
+import { periodStart, shiftParts } from "../lib/pkt";
+import { entryWhen, isPortalStat, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers } from "../lib/records";
 import { phoneKey, syncLeadSale } from "../services/sale";
 import { workbookFile } from "../services/excel";
 
@@ -103,35 +103,41 @@ crmRouter.get(
     // Filter by agent for non-admin if viewing their own, or allow agent to see their submissions
     const agentFilter = !seeAll && req.query.all !== "true" ? req.user!.id : agentId;
 
-    const where: Prisma.CrmEntryWhereInput = {
+    const history: Prisma.CrmEntryWhereInput = {
       OR: [
         { kind: "SALE", pingId: null },
         { kind: "SALE", pingId: { not: "sheet-import" } },
         { pingId: "sheet-import", status: "REJECTED" },
       ],
-      ...(agentFilter ? { agentId: agentFilter } : {}),
-      ...(campaignId ? { campaignId } : {}),
-      ...(status && ["PENDING", "APPROVED", "REJECTED"].includes(status)
-        ? { status: status as "PENDING" | "APPROVED" | "REJECTED" }
-        : {}),
-      ...(search
-        ? {
-            OR: [
-              { fronterName: { contains: search, mode: "insensitive" } },
-              { customerName: { contains: search, mode: "insensitive" } },
-              { customerNumber: { contains: search } },
-              { customerZip: { contains: search } },
-              { did: { contains: search } },
-            ],
-          }
-        : {}),
+    };
+    const where: Prisma.CrmEntryWhereInput = {
+      AND: [
+        history,
+        ...(agentFilter ? [{ agentId: agentFilter }] : []),
+        ...(campaignId ? [{ campaignId }] : []),
+        ...(status && ["PENDING", "APPROVED", "REJECTED"].includes(status)
+          ? [{ status: status as "PENDING" | "APPROVED" | "REJECTED" }]
+          : []),
+        ...(search
+          ? [{
+              OR: [
+                { fronterName: { contains: search, mode: "insensitive" as const } },
+                { closerName: { contains: search, mode: "insensitive" as const } },
+                { customerName: { contains: search, mode: "insensitive" as const } },
+                { customerNumber: { contains: search } },
+                { customerZip: { contains: search } },
+                { did: { contains: search } },
+              ],
+            }]
+          : []),
+      ],
     };
 
     const [total, entries] = await Promise.all([
       prisma.crmEntry.count({ where }),
       prisma.crmEntry.findMany({
         where,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ status: "asc" }, { createdAt: "desc" }],
         skip,
         take: limit,
         include: {
@@ -308,7 +314,7 @@ crmRouter.get(
     const tzRaw = Number(_req.query.tzOffset);
     const tzOffsetMin = Number.isFinite(tzRaw) ? tzRaw : 0;
     const from = range === "day" || range === "week" || range === "month" ? rangeStart(range, tzOffsetMin) : null;
-    const allEntries = await prisma.crmEntry.findMany({
+    const allEntries = (await prisma.crmEntry.findMany({
       where: portalStatsWhere(null),
       select: {
         fronterName: true,
@@ -320,12 +326,16 @@ crmRouter.get(
         reportedAt: true,
         agentId: true,
       },
-    });
+    })).filter(isPortalStat);
     const entries = from ? allEntries.filter((entry) => {
       const when = entryWhen(entry);
       return when != null && when >= from;
     }) : allEntries;
-    const roster = rosterFromHistory(allEntries);
+    const portalUsers = await prisma.user.findMany({
+      where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
+      select: { id: true, name: true, email: true },
+    });
+    const roster = rosterForPortalUsers(entries, portalUsers);
     let pending = 0;
     let approved = 0;
     let rejected = 0;
@@ -623,21 +633,26 @@ crmRouter.get(
   "/analytics",
   requireSalesAccess,
   asyncHandler(async (_req, res) => {
-    const entries = await prisma.crmEntry.findMany({
+    const entries = (await prisma.crmEntry.findMany({
       where: portalStatsWhere(null),
       select: { createdAt: true, reportedAt: true, status: true, buyerId: true, pingId: true, agentId: true, closerName: true, fronterName: true },
+    })).filter(isPortalStat);
+    const portalUsers = await prisma.user.findMany({
+      where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
+      select: { id: true, name: true, email: true },
     });
-    const roster = rosterFromHistory(entries);
+    const roster = rosterForPortalUsers(entries, portalUsers);
     const people = new Map<string, { id: string; name: string; email: string; pending: number; approved: number; rejected: number; total: number; approvalRate: number }>();
-    for (const row of [...roster.closers, ...roster.agents]) {
+    for (const row of roster.people) {
       const key = personKey(row.name);
       if (!people.has(key)) people.set(key, { id: key, ...row, approvalRate: 0 });
     }
     const totals = { total: 0, pending: 0, approved: 0, rejected: 0, approvalRate: 0 };
     const daysMap = new Map<string, { date: string; pending: number; approved: number; rejected: number; total: number }>();
-    for (let i = 13; i >= 0; i -= 1) {
-      const parts = shiftParts(new Date(Date.now() - i * 24 * 60 * 60 * 1000));
-      const dateKey = shiftKey(parts);
+    const nowParts = shiftParts(new Date());
+    for (let i = 11; i >= 0; i -= 1) {
+      const monthDate = new Date(Date.UTC(nowParts.year, nowParts.month - i, 1));
+      const dateKey = `${monthDate.getUTCFullYear()}-${String(monthDate.getUTCMonth() + 1).padStart(2, "0")}`;
       daysMap.set(dateKey, { date: dateKey, pending: 0, approved: 0, rejected: 0, total: 0 });
     }
 
@@ -649,7 +664,8 @@ crmRouter.get(
       if (status === "rejected") totals.rejected += 1;
       const when = entry.pingId === "sheet-import" ? entry.reportedAt : entry.createdAt;
       if (!when) continue;
-      const bucket = daysMap.get(shiftKey(shiftParts(when)));
+      const parts = shiftParts(when);
+      const bucket = daysMap.get(`${parts.year}-${String(parts.month + 1).padStart(2, "0")}`);
       if (!bucket) continue;
       bucket.total += 1;
       if (status === "pending") bucket.pending += 1;

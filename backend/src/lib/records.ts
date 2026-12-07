@@ -26,25 +26,18 @@ export const noPickupWhere: Prisma.CrmEntryWhereInput = {
   status: "REJECTED",
 };
 
-/** Sales sheet, CRM reviews, and no-pickup rejections. Buyer-level sold blocks stay out. */
-export function portalStatsWhere(from: Date | null): Prisma.CrmEntryWhereInput {
-  const history: Prisma.CrmEntryWhereInput = {
-    kind: "SALE",
-    OR: [{ pingId: null }, { pingId: { not: "sheet-import" } }, noPickupWhere],
-  };
-  if (!from) return history;
-  return {
-    AND: [
-      history,
-      {
-        OR: [
-          { pingId: null, createdAt: { gte: from } },
-          { pingId: { not: "sheet-import" }, createdAt: { gte: from } },
-          { pingId: "sheet-import", status: "REJECTED", reportedAt: { gte: from } },
-        ],
-      },
-    ],
-  };
+/**
+ * Sales sheet, CRM reviews, and no-pickup rejections. Buyer-level sold blocks stay out.
+ * Fetch every sale, then keep rows with isPortalStat. A Prisma `pingId: { not: "sheet-import" }`
+ * filter also drops rows whose ping id is null, which hides the whole sales workbook.
+ */
+export function portalStatsWhere(_from: Date | null): Prisma.CrmEntryWhereInput {
+  return { kind: "SALE" };
+}
+
+export function isPortalStat(entry: { pingId?: string | null; status: string }) {
+  if (entry.pingId !== "sheet-import") return true;
+  return entry.status === "REJECTED";
 }
 
 export function isNoPickup(entry: { pingId?: string | null; status: string }) {
@@ -75,7 +68,7 @@ const SKIP_NAMES = new Set(["sheetimport", "unknown", "unknownagent", "agentname
 export function displayName(value: string | null | undefined) {
   const name = String(value || "").replace(/\s+/g, " ").trim();
   const key = personKey(name);
-  if (key.length < 3 || SKIP_NAMES.has(key)) return null;
+  if (key.length < 3 || SKIP_NAMES.has(key) || /^closer\d+$/.test(key) || /^agent\d+$/.test(key)) return null;
   return { key, name };
 }
 
@@ -112,43 +105,34 @@ function statusOf(status: string): "pending" | "approved" | "rejected" {
   return "approved";
 }
 
-/**
- * Names that appear on the sheets during the past two weeks.
- * Each name then receives every earlier sheet row under that same name.
- */
-export function rosterFromHistory(entries: HistoryRow[], now = new Date()) {
-  const start = twoWeekStart(now);
-  const agentNames = new Map<string, string>();
-  const closerNames = new Map<string, string>();
-  for (const entry of entries) {
-    const when = entryWhen(entry);
-    if (!when || when < start) continue;
-    const agent = displayName(entry.fronterName);
-    const closer = displayName(entry.closerName);
-    if (agent) agentNames.set(agent.key, agent.name);
-    if (closer) closerNames.set(closer.key, closer.name);
-  }
+type PortalUser = { id: string; name: string; email: string };
 
-  const tally = (names: Map<string, string>): PersonStat[] => {
-    const buckets = new Map<string, PersonStat>(
-      [...names.entries()].map(([key, name]) => [key, { name, email: "", pending: 0, approved: 0, rejected: 0, total: 0 }])
-    );
-    for (const entry of entries) {
-      const matched = new Set<string>();
-      for (const value of [entry.fronterName, entry.closerName]) {
-        const who = displayName(value);
-        if (who && buckets.has(who.key)) matched.add(who.key);
+/**
+ * Agents and closers are active RTB logins. Sheet-only names and placeholder
+ * accounts such as "Closer 10" stay out. A person can be in both lists.
+ */
+export function rosterForPortalUsers(
+  entries: Array<HistoryRow & { agentId?: string | null }>,
+  users: PortalUser[]
+) {
+  const current = users.filter((user) => displayName(user.name));
+  const tally = (matches: (entry: HistoryRow & { agentId?: string | null }, user: PortalUser) => boolean): PersonStat[] => {
+    const rows = current.map((user) => {
+      const stat: PersonStat = { name: user.name, email: user.email, pending: 0, approved: 0, rejected: 0, total: 0 };
+      for (const entry of entries) {
+        if (!matches(entry, user)) continue;
+        stat[statusOf(entry.status)] += 1;
+        stat.total += 1;
       }
-      if (matched.size === 0) continue;
-      const status = statusOf(entry.status);
-      for (const key of matched) {
-        const bucket = buckets.get(key)!;
-        bucket[status] += 1;
-        bucket.total += 1;
-      }
-    }
-    return [...buckets.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+      return stat;
+    });
+    return rows.filter((row) => row.total > 0).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   };
 
-  return { agents: tally(agentNames), closers: tally(closerNames) };
+  return {
+    agents: tally((entry, user) => entry.agentId === user.id || personKey(entry.fronterName) === personKey(user.name)),
+    closers: tally((entry, user) => personKey(entry.closerName) === personKey(user.name)),
+    people: tally((entry, user) => recordBelongsTo(entry, user)),
+  };
 }
+

@@ -36,6 +36,7 @@ export function CrmAnalyticsView() {
     dailyTrend: any[];
   } | null>(() => takeCache("crm-analytics") ?? null);
   const [loading, setLoading] = useState(() => takeCache("crm-analytics") == null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     apiRequest<{
@@ -46,10 +47,15 @@ export function CrmAnalyticsView() {
       .then((res) => {
         setData(res);
         putCache("crm-analytics", res);
+        setError(null);
       })
-      .catch(console.error)
+      .catch((err) => setError(err.message || "Could not load CRM analytics"))
       .finally(() => setLoading(false));
   }, []);
+
+  if (error && !data) {
+    return <div className="p-10 text-sm text-rose-700">{error}</div>;
+  }
 
   if (!data) {
     return (
@@ -65,7 +71,7 @@ export function CrmAnalyticsView() {
   const { totals, agentPerformance, dailyTrend } = data;
 
   const agentChartData = agentPerformance.slice(0, 10).map((a) => ({
-    name: a.name.replace("Agent ", "Ag "),
+    name: String(a.name || "Agent").replace("Agent ", "Ag "),
     fullName: a.name,
     approved: a.approved,
     pending: a.pending,
@@ -164,7 +170,7 @@ export function CrmAnalyticsView() {
       {/* Interactive Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Interactive Bar Chart for Agent Performance */}
-        <div className="lg:col-span-2 kukie-card p-6">
+        <div className="lg:col-span-2 kukie-card p-6 min-w-0">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 tracking-tight">
@@ -177,8 +183,11 @@ export function CrmAnalyticsView() {
             <Award className="w-4 h-4 text-slate-400" />
           </div>
 
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-72 w-full min-w-0">
+            {agentChartData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-slate-400">No agent sales to chart.</div>
+            ) : (
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart
                 data={agentChartData}
                 margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
@@ -203,11 +212,12 @@ export function CrmAnalyticsView() {
                 <Bar dataKey="rejected" name="Rejected" fill="#ef4444" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+            )}
           </div>
         </div>
 
         {/* Status Distribution Donut Chart */}
-        <div className="kukie-card p-6 flex flex-col justify-between">
+        <div className="kukie-card p-6 flex flex-col justify-between min-w-0">
           <div>
             <h3 className="text-base font-bold text-slate-900 tracking-tight">
               QA Outcome Distribution
@@ -217,13 +227,13 @@ export function CrmAnalyticsView() {
             </p>
           </div>
 
-          <div className="h-56 w-full my-auto">
+          <div className="h-56 w-full min-w-0 my-auto">
             {pieData.length === 0 ? (
               <div className="h-full flex items-center justify-center text-xs text-slate-400 font-medium">
                 No CRM data recorded yet
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <PieChart>
                   <Pie
                     data={pieData}
@@ -274,17 +284,17 @@ export function CrmAnalyticsView() {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-base font-bold text-slate-900 tracking-tight">
-              Submission Activity Trend (14 Days)
+              Submission Activity Trend (12 Months)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Daily volume of caller records received across agent accounts
+              Monthly volume of caller records received across agent accounts
             </p>
           </div>
           <TrendingUp className="w-4 h-4 text-slate-400" />
         </div>
 
-        <div className="h-60 w-full">
-          <ResponsiveContainer width="100%" height="100%">
+        <div className="h-60 w-full min-w-0">
+          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <AreaChart
               data={dailyTrend}
               margin={{ top: 10, right: 10, left: -20, bottom: 0 }}

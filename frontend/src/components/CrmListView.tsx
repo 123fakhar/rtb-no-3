@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
-import { putCache, takeCache } from "@/lib/tabCache";
 import { useAuth } from "@/context/AuthContext";
 import {
   Search,
@@ -25,28 +24,28 @@ export function CrmListView({
 }: CrmListViewProps) {
   const { user, isAdmin } = useAuth();
   const seesPhone = user?.role === "ADMIN" || user?.role === "MANAGER";
-  const [entries, setEntries] = useState<any[]>(() => takeCache<any[]>(`crm:${user?.id ?? ""}::`) ?? []);
+  const [entries, setEntries] = useState<any[]>([]);
   const [buyers, setBuyers] = useState<{ id: string; name: string }[]>([]);
-  const [loading, setLoading] = useState(() => takeCache(`crm:${user?.id ?? ""}::`) == null);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
-  const crmKey = `crm:${user?.id ?? ""}:${search}:${statusFilter}`;
 
   const loadEntries = async () => {
-    const cached = takeCache<any[]>(crmKey);
-    if (cached) setEntries(cached);
-    else setLoading(true);
+    setLoading(true);
     try {
       const q = new URLSearchParams({
-        page: "1",
+        page: String(page),
         limit: "50",
-        ...(search ? { search } : {}),
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
       });
-      const res = await apiRequest<{ entries: any[] }>(`/api/crm?${q.toString()}`);
+      const res = await apiRequest<{ entries: any[]; pagination: { total: number; totalPages: number } }>(`/api/crm?${q.toString()}`);
       setEntries(res.entries);
-      putCache(crmKey, res.entries);
+      setTotal(res.pagination?.total ?? res.entries.length);
     } catch (err) {
       console.error("Failed to load CRM entries:", err);
     } finally {
@@ -55,8 +54,13 @@ export function CrmListView({
   };
 
   useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
     loadEntries();
-  }, [search, statusFilter]);
+  }, [debouncedSearch, statusFilter, page]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -127,14 +131,20 @@ export function CrmListView({
               type="text"
               placeholder="Search customer, agent..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className="bg-white border border-slate-200/90 text-xs rounded-xl pl-9 pr-3 py-2.5 w-52 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-2xs font-medium"
             />
           </div>
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="bg-white border border-slate-200/90 text-xs font-semibold rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-600 shadow-2xs text-slate-700"
           >
             <option value="">All Statuses</option>
@@ -337,6 +347,27 @@ export function CrmListView({
               )}
             </tbody>
           </table>
+        </div>
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 text-xs text-slate-500">
+          <span>{total === 0 ? "0 records" : `Page ${page} · ${total} records`}</span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={page <= 1 || loading}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              disabled={loading || page * 50 >= total}
+              onClick={() => setPage((current) => current + 1)}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
     </div>

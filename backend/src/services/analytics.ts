@@ -1,5 +1,5 @@
 import { prisma } from "../lib/prisma";
-import { crmReviewWhere, portalStatsWhere, recordBelongsTo } from "../lib/records";
+import { crmReviewWhere, isPortalStat, portalStatsWhere, recordBelongsTo } from "../lib/records";
 
 export interface DashboardQuery {
   from: Date;
@@ -529,7 +529,7 @@ export async function performanceForUser(userId: string) {
     prisma.lead.count({ where: { agentId: userId } }),
     prisma.lead.aggregate({ where: { agentId: userId }, _sum: { revenue: true } }),
   ]);
-  const mine = entries.filter((entry) => recordBelongsTo(entry, user));
+  const mine = entries.filter((entry) => isPortalStat(entry) && recordBelongsTo(entry, user));
   const crm = { PENDING: 0, APPROVED: 0, REJECTED: 0 };
   let sold = 0;
   for (const entry of mine) {

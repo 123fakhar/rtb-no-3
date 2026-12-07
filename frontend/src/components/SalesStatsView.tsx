@@ -141,8 +141,8 @@ export function SalesStatsView() {
           ))}
         </div>
       )}
-      <StatsTable title="Agents" hint="Agents named on a sheet in the past two weeks. The counts are their full history." rows={agents} />
-      <StatsTable title="Closers" hint="Closers named on a sheet in the past two weeks. The counts are their full history." rows={closers} showEmail />
+      <StatsTable title="Agents" hint="People with an RTB login who opened these sales." rows={agents} />
+      <StatsTable title="Closers" hint="People with an RTB login who closed these sales." rows={closers} showEmail />
     </div>
   );
 }
