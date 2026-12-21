@@ -37,6 +37,12 @@ export interface DashboardData {
     avgBid: number;
     rejectRate: number;
   };
+  sales?: {
+    sold: number;
+    pending: number;
+    approved: number;
+    rejected: number;
+  };
   timeseries: { t: string; revenue: number; leads: number; wins: number }[];
   funnel: {
     leads: number;

@@ -151,7 +151,8 @@ type PortalUser = { id: string; name: string; email: string };
  */
 export function rosterForPortalUsers(
   entries: Array<HistoryRow & { agentId?: string | null }>,
-  users: PortalUser[]
+  users: PortalUser[],
+  options?: { includeEmpty?: boolean }
 ) {
   const current = users.filter((user) => displayName(user.name));
   const tally = (matches: (entry: HistoryRow & { agentId?: string | null }, user: PortalUser) => boolean): PersonStat[] => {
@@ -164,7 +165,9 @@ export function rosterForPortalUsers(
       }
       return stat;
     });
-    return rows.filter((row) => row.total > 0).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+    return rows
+      .filter((row) => options?.includeEmpty || row.total > 0)
+      .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   };
 
   return {

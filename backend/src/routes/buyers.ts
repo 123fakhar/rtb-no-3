@@ -20,8 +20,16 @@ const writeSchema = z.object({
 
 buyersRouter.get(
   "/",
-  asyncHandler(async (_req, res) => {
-    // Return all buyers ordered by priority ascending (1 = highest priority), then name
+  asyncHandler(async (req, res) => {
+    const seeSetup = req.user?.role === "ADMIN" || req.user?.role === "MANAGER";
+    if (!seeSetup) {
+      const buyers = await prisma.buyer.findMany({
+        orderBy: [{ priority: "asc" }, { name: "asc" }],
+        select: { id: true, name: true, status: true },
+      });
+      res.json({ buyers });
+      return;
+    }
     const buyers = await prisma.buyer.findMany({
       orderBy: [{ priority: "asc" }, { name: "asc" }],
       include: {

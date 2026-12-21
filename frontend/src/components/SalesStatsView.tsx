@@ -45,6 +45,7 @@ export function SalesStatsView() {
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<SalesSummary | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     const cachedAgents = takeCache<SalesRow[]>(`sales-agents:${range}`);
@@ -83,6 +84,12 @@ export function SalesStatsView() {
       setDownloading(null);
     }
   };
+
+  const needle = query.trim().toLowerCase();
+  const matches = (row: SalesRow) =>
+    !needle || row.name.toLowerCase().includes(needle) || (row.email || "").toLowerCase().includes(needle);
+  const visibleAgents = agents.filter((row) => matches(row) && (needle || row.total > 0));
+  const visibleClosers = closers.filter((row) => matches(row) && (needle || row.total > 0));
 
   if (loading && agents.length === 0 && closers.length === 0) {
     return (
@@ -123,6 +130,15 @@ export function SalesStatsView() {
           )}
         </div>
       </div>
+      <label className="block">
+        <span className="text-xs font-bold text-slate-500">Search an agent or closer</span>
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Name or username"
+          className="mt-1 w-full max-w-md px-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+        />
+      </label>
       {error && <div className="p-3 rounded-2xl bg-rose-50 text-rose-700 text-xs">{error}</div>}
       {summary && (
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -141,8 +157,8 @@ export function SalesStatsView() {
           ))}
         </div>
       )}
-      <StatsTable title="Agents" hint="People with an RTB login who opened these sales." rows={agents} />
-      <StatsTable title="Closers" hint="People with an RTB login who closed these sales." rows={closers} showEmail />
+      <StatsTable title="Agents" hint="People with an RTB login who opened these sales." rows={visibleAgents} empty={needle ? "No agent matches that search." : "No sales yet."} />
+      <StatsTable title="Closers" hint="People with an RTB login who closed these sales." rows={visibleClosers} showEmail empty={needle ? "No closer matches that search." : "No sales yet."} />
     </div>
   );
 }
@@ -152,11 +168,13 @@ function StatsTable({
   hint,
   rows,
   showEmail,
+  empty = "No sales yet.",
 }: {
   title: string;
   hint: string;
   rows: SalesRow[];
   showEmail?: boolean;
+  empty?: string;
 }) {
   return (
     <section className="kukie-card-static overflow-hidden">
@@ -180,7 +198,7 @@ function StatsTable({
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={showEmail ? 6 : 5} className="px-5 py-8 text-slate-400">
-                  No sales yet.
+                  {empty}
                 </td>
               </tr>
             ) : (

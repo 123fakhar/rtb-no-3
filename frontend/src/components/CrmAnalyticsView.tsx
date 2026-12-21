@@ -30,9 +30,12 @@ import {
 } from "lucide-react";
 
 export function CrmAnalyticsView() {
+  const [query, setQuery] = useState("");
   const [data, setData] = useState<{
     totals: any;
     agentPerformance: any[];
+    agents?: any[];
+    closers?: any[];
     dailyTrend: any[];
   } | null>(() => takeCache("crm-analytics") ?? null);
   const [loading, setLoading] = useState(() => takeCache("crm-analytics") == null);
@@ -42,6 +45,8 @@ export function CrmAnalyticsView() {
     apiRequest<{
       totals: any;
       agentPerformance: any[];
+      agents?: any[];
+      closers?: any[];
       dailyTrend: any[];
     }>("/api/crm/analytics")
       .then((res) => {
@@ -68,7 +73,13 @@ export function CrmAnalyticsView() {
     );
   }
 
-  const { totals, agentPerformance, dailyTrend } = data;
+  const { totals, dailyTrend } = data;
+  const needle = query.trim().toLowerCase();
+  const matches = (row: { name?: string; email?: string }) =>
+    !needle || String(row.name || "").toLowerCase().includes(needle) || String(row.email || "").toLowerCase().includes(needle);
+  const agentPerformance = (data.agentPerformance || []).filter((row) => matches(row) && (needle || row.total > 0));
+  const agents = (data.agents || []).filter((row) => matches(row) && (needle || row.total > 0));
+  const closers = (data.closers || []).filter((row) => matches(row) && (needle || row.total > 0));
 
   const agentChartData = agentPerformance.slice(0, 10).map((a) => ({
     name: String(a.name || "Agent").replace("Agent ", "Ag "),
@@ -102,6 +113,15 @@ export function CrmAnalyticsView() {
         <p className="text-xs text-slate-500 mt-1">
           Quality assurance metrics, approval ratios, and fronter conversion performance across all active agents.
         </p>
+        <label className="block mt-4">
+          <span className="text-xs font-bold text-slate-500">Search an agent or closer</span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Name or username"
+            className="mt-1 w-full max-w-md px-4 py-2.5 bg-white border border-slate-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+          />
+        </label>
       </div>
 
       {/* KPI Cards */}
@@ -356,7 +376,11 @@ export function CrmAnalyticsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {agentPerformance.map((agent, index) => (
+              {agentPerformance.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 px-5 text-slate-400">{needle ? "No person matches that search." : "No CRM activity yet."}</td>
+                </tr>
+              ) : agentPerformance.map((agent, index) => (
                 <tr key={agent.id} className="hover:bg-blue-50/40 transition-colors">
                   <td className="py-3.5 px-5 font-bold text-slate-900 whitespace-nowrap flex items-center gap-2">
                     <span className="text-[10px] text-blue-600 font-mono font-bold w-5">
@@ -387,6 +411,47 @@ export function CrmAnalyticsView() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <PersonTable title="Agents" rows={agents} empty={needle ? "No agent matches that search." : "No agent sales yet."} />
+        <PersonTable title="Closers" rows={closers} empty={needle ? "No closer matches that search." : "No closer sales yet."} />
+      </div>
+    </div>
+  );
+}
+
+function PersonTable({ title, rows, empty }: { title: string; rows: any[]; empty: string }) {
+  return (
+    <div className="kukie-card-static overflow-hidden">
+      <div className="p-5 border-b border-slate-100">
+        <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">{title}</h3>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="bg-slate-50/80 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+              <th className="px-5 py-3">Name</th>
+              <th className="px-4 py-3 text-right">Pending</th>
+              <th className="px-4 py-3 text-right">Approved</th>
+              <th className="px-4 py-3 text-right">Rejected</th>
+              <th className="px-5 py-3 text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.length === 0 ? (
+              <tr><td colSpan={5} className="px-5 py-8 text-slate-400">{empty}</td></tr>
+            ) : rows.map((row) => (
+              <tr key={`${title}-${row.email || row.name}`}>
+                <td className="px-5 py-3 font-semibold text-slate-900">{row.name}</td>
+                <td className="px-4 py-3 text-right font-mono text-amber-700">{row.pending}</td>
+                <td className="px-4 py-3 text-right font-mono text-emerald-700">{row.approved}</td>
+                <td className="px-4 py-3 text-right font-mono text-rose-700">{row.rejected}</td>
+                <td className="px-5 py-3 text-right font-mono font-bold">{row.total}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );

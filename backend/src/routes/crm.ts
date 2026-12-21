@@ -337,7 +337,7 @@ crmRouter.get(
       where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
       select: { id: true, name: true, email: true },
     });
-    const roster = rosterForPortalUsers(entries, portalUsers);
+    const roster = rosterForPortalUsers(entries, portalUsers, { includeEmpty: true });
     let pending = 0;
     let approved = 0;
     let rejected = 0;
@@ -644,7 +644,7 @@ crmRouter.get(
       where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
       select: { id: true, name: true, email: true },
     });
-    const roster = rosterForPortalUsers(entries, portalUsers);
+    const roster = rosterForPortalUsers(entries, portalUsers, { includeEmpty: true });
     const people = new Map<string, { id: string; name: string; email: string; pending: number; approved: number; rejected: number; total: number; approvalRate: number }>();
     for (const row of roster.people) {
       const key = personKey(row.name);
@@ -686,6 +686,8 @@ crmRouter.get(
     res.json({
       totals,
       agentPerformance: [...people.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)),
+      agents: roster.agents,
+      closers: roster.closers,
       dailyTrend: [...daysMap.values()],
     });
   })

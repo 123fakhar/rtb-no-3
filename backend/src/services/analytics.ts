@@ -1,5 +1,5 @@
 import { prisma } from "../lib/prisma";
-import { crmReviewWhere, isPortalStat, portalStatsWhere, recordBelongsTo, withoutSheetDuplicates } from "../lib/records";
+import { crmReviewWhere, entryWhen, isPortalStat, isSalesBook, portalStatsWhere, recordBelongsTo, withoutSheetDuplicates } from "../lib/records";
 
 export interface DashboardQuery {
   from: Date;
@@ -101,6 +101,39 @@ function enumerateBuckets(from: Date, to: Date, tzOffsetMin: number, hourly: boo
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return keys;
+}
+
+const salesCache = new Map<string, { at: number; data: { sold: number; pending: number; approved: number; rejected: number } }>();
+
+async function salesInRange(from: Date, to: Date) {
+  const key = `${Math.floor(from.getTime() / 60000)}|${Math.floor(to.getTime() / 60000)}`;
+  const hit = salesCache.get(key);
+  if (hit && Date.now() - hit.at < 30_000) return hit.data;
+  const rows = withoutSheetDuplicates((await prisma.crmEntry.findMany({
+    where: {
+      kind: "SALE",
+      OR: [
+        { pingId: null, createdAt: { gte: from, lte: to } },
+        { AND: [{ pingId: { not: "sheet-import" } }, { createdAt: { gte: from, lte: to } }] },
+        { pingId: "sheet-import", status: "REJECTED", reportedAt: { gte: from, lte: to } },
+      ],
+    },
+    select: { status: true, pingId: true, buyerId: true, customerNumber: true, createdAt: true, reportedAt: true },
+  })).filter((entry) => {
+    if (!isPortalStat(entry)) return false;
+    const when = entryWhen(entry);
+    return when != null && when >= from && when <= to;
+  }));
+  const data = { sold: 0, pending: 0, approved: 0, rejected: 0 };
+  for (const entry of rows) {
+    if (isSalesBook(entry) || entry.status === "APPROVED") {
+      data.sold += 1;
+      data.approved += 1;
+    } else if (entry.status === "PENDING") data.pending += 1;
+    else if (entry.status === "REJECTED") data.rejected += 1;
+  }
+  salesCache.set(key, { at: Date.now(), data });
+  return data;
 }
 
 export async function dashboard(query: DashboardQuery) {
@@ -467,8 +500,11 @@ export async function dashboard(query: DashboardQuery) {
   const avgResponseMs = durationCount ? Math.round(durationSum / durationCount) : 0;
   const rtbDegraded = bidRequests >= 3 && hardFails / bidRequests >= 0.3;
 
+  const sales = await salesInRange(from, to);
+
   return {
     range: { from: from.toISOString(), to: to.toISOString(), hourly },
+    sales,
     health: {
       operational: Boolean(dbCheck) && !rtbDegraded,
       api: "healthy" as const,

@@ -249,7 +249,7 @@ export function CrmListView({
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         {entry.buyerId ? (
                           <span className="font-semibold text-slate-800">{entry.buyerName}</span>
-                        ) : isAdmin ? (
+                        ) : isAdmin && isPending ? (
                           <select
                             defaultValue=""
                             disabled={isActionLoading}
@@ -264,7 +264,7 @@ export function CrmListView({
                             ))}
                           </select>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="font-semibold text-slate-700">{entry.did || "—"}</span>
                         )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
@@ -301,7 +301,7 @@ export function CrmListView({
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         {isAdmin ? (
                           <div className="flex items-center justify-end gap-1.5">
-                            {!entry.buyerId ? (
+                            {isPending && !entry.buyerId ? (
                               <span className="text-[11px] font-semibold text-amber-700">Choose the buyer first</span>
                             ) : isPending ? (
                               <>
@@ -320,7 +320,7 @@ export function CrmListView({
                                   Reject
                                 </button>
                               </>
-                            ) : (
+                            ) : entry.buyerId ? (
                               <button
                                 onClick={() =>
                                   handleReview(
@@ -333,6 +333,8 @@ export function CrmListView({
                               >
                                 Change to {entry.status === "APPROVED" ? "Rejected" : "Approved"}
                               </button>
+                            ) : (
+                              <span className="text-[11px] font-semibold text-slate-400">Recorded</span>
                             )}
                           </div>
                         ) : (

@@ -93,6 +93,29 @@ export function DashboardView({ onOpenLead, onNavigate }: DashboardViewProps) {
 
       <KpiRow totals={data.totals} />
 
+      <section className="kukie-card-static p-5">
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Sales records</h2>
+            <p className="text-xs text-slate-500 mt-0.5">Approved sheet sales, CRM reviews, and no-pickups in the selected range.</p>
+          </div>
+          <button onClick={() => onNavigate("sales-stats")} className="text-xs font-bold text-blue-600">Open sales stats</button>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {[
+            { label: "Sold", value: data.sales?.sold ?? 0 },
+            { label: "Approved", value: data.sales?.approved ?? 0 },
+            { label: "Pending", value: data.sales?.pending ?? 0 },
+            { label: "Rejected", value: data.sales?.rejected ?? 0 },
+          ].map((card) => (
+            <div key={card.label} className="rounded-2xl bg-slate-50 px-4 py-3">
+              <div className="text-xs text-slate-500">{card.label}</div>
+              <div className="mt-1 text-xl font-bold font-mono text-slate-900">{formatCount(card.value)}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section className="kukie-card-static p-5 md:p-6">
         <div className="flex items-center justify-between mb-4">
           <div>

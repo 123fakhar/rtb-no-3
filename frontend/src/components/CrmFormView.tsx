@@ -25,6 +25,7 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
 
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [buyers, setBuyers] = useState<{ id: string; name: string }[]>([]);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,17 +35,21 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
   }, [user?.name, closerNameEdited]);
 
   useEffect(() => {
-    apiRequest<{ campaigns: any[] }>("/api/campaigns")
-      .then((res) => {
-        setCampaigns(res.campaigns);
-        if (res.campaigns.length > 0) {
-          setCampaignId(res.campaigns[0].id);
+    Promise.all([
+      apiRequest<{ campaigns: any[] }>("/api/campaigns"),
+      apiRequest<{ buyers: { id: string; name: string }[] }>("/api/buyers"),
+    ])
+      .then(([campaignRes, buyerRes]) => {
+        const active = campaignRes.campaigns.filter((campaign) => campaign.active !== false);
+        const list = active.length ? active : campaignRes.campaigns;
+        setCampaigns(list);
+        if (list.length > 0) setCampaignId(list[0].id);
+        setBuyers(buyerRes.buyers.map((buyer) => ({ id: buyer.id, name: buyer.name })));
+        if (!list.length || !buyerRes.buyers.length) {
+          setOptionsError("Campaigns or buyers could not be loaded. Refresh and try again.");
         }
       })
-      .catch(console.error);
-    apiRequest<{ buyers: { id: string; name: string }[] }>("/api/buyers")
-      .then((res) => setBuyers(res.buyers.map((buyer) => ({ id: buyer.id, name: buyer.name }))))
-      .catch(console.error);
+      .catch(() => setOptionsError("Campaigns or buyers could not be loaded. Refresh and try again."));
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -141,6 +146,11 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
       </div>
 
       <div className="kukie-card p-8 md:p-10 max-w-2xl border border-white/90">
+        {optionsError && (
+          <div className="mb-6 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+            {optionsError}
+          </div>
+        )}
         {error && (
           <div className="mb-6 p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
             {error}
@@ -309,7 +319,7 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
           <div className="pt-3">
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || Boolean(optionsError)}
               className="btn-primary w-full sm:w-auto px-6 py-2.5 text-xs tracking-wider uppercase font-bold flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {loading ? (
