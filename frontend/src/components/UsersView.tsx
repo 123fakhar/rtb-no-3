@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
-import { putCache, takeCache } from "@/lib/tabCache";
+import { clearTabCache, putCache, takeCache } from "@/lib/tabCache";
 import { Plus, UserPlus, Loader2, X, Shield, Users } from "lucide-react";
 
 export function UsersView() {
@@ -15,6 +15,9 @@ export function UsersView() {
   const [role, setRole] = useState("CLOSER");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
+  const [renaming, setRenaming] = useState(false);
 
   const loadUsers = async () => {
     const cached = takeCache<any[]>("users");
@@ -63,6 +66,25 @@ export function UsersView() {
     }
   };
 
+  const handleRename = async (user: any) => {
+    const name = editingName.replace(/\s+/g, " ").trim();
+    if (!name) return;
+    setRenaming(true);
+    try {
+      await apiRequest(`/api/users/closers/${user.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      });
+      clearTabCache();
+      setEditingId(null);
+      await loadUsers();
+    } catch (err: any) {
+      alert(err.message || "Failed to rename");
+    } finally {
+      setRenaming(false);
+    }
+  };
+
   const handleToggleActive = async (user: any) => {
     try {
       await apiRequest(`/api/users/${user.id}`, {
@@ -91,7 +113,7 @@ export function UsersView() {
             Users &amp; Closers ({users.length})
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Create closers and managers. Only an admin can set or change a password.
+            Create closers and managers, and rename agents and closers. Only an admin can set or change a password.
           </p>
         </div>
 
@@ -150,7 +172,15 @@ export function UsersView() {
                             u.name.slice(0, 1)
                           )}
                         </div>
-                        <span>{u.name}</span>
+                        {editingId === u.id ? (
+                          <input
+                            value={editingName}
+                            onChange={(event) => setEditingName(event.target.value)}
+                            className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-semibold w-40"
+                          />
+                        ) : (
+                          <span>{u.name}</span>
+                        )}
                       </td>
                       <td className="py-3.5 px-5 font-mono text-slate-600 text-[11px]">
                         {u.email}
@@ -184,6 +214,35 @@ export function UsersView() {
                       <td className="py-3.5 px-5 text-right whitespace-nowrap">
                         {!isAdminRole && (
                           <div className="inline-flex items-center justify-end gap-1.5">
+                            {(u.role === "CLOSER" || u.role === "AGENT") && (
+                              editingId === u.id ? (
+                                <>
+                                  <button
+                                    onClick={() => handleRename(u)}
+                                    disabled={renaming}
+                                    className="px-3 py-1 bg-slate-900 text-white rounded-xl text-[11px] font-bold disabled:opacity-50"
+                                  >
+                                    Save name
+                                  </button>
+                                  <button
+                                    onClick={() => setEditingId(null)}
+                                    className="px-3 py-1 bg-white border border-slate-200 rounded-xl text-slate-700 text-[11px] font-bold"
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    setEditingId(u.id);
+                                    setEditingName(u.name);
+                                  }}
+                                  className="px-3 py-1 bg-white hover:bg-slate-900 hover:text-white border border-slate-200 rounded-xl text-slate-700 text-[11px] font-bold transition-all"
+                                >
+                                  Rename
+                                </button>
+                              )
+                            )}
                             <button
                               onClick={async () => {
                                 const next = window.prompt(`New password for ${u.email} (at least 8 characters)`);

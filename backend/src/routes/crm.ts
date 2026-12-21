@@ -6,6 +6,7 @@ import { asyncHandler, HttpError } from "../lib/http";
 import { isCloserRole, requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
 import { periodStart, shiftParts } from "../lib/pkt";
 import { entryWhen, isPortalStat, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers, withoutSheetDuplicates } from "../lib/records";
+import { closerNameForSubmit } from "../lib/renamePerson";
 import { phoneKey, syncLeadSale } from "../services/sale";
 import { workbookFile } from "../services/excel";
 
@@ -183,10 +184,11 @@ crmRouter.post(
       : [];
     const matchedLead = leadMatches.find((lead) => phoneKey(lead.phone) === key);
 
+    const closerName = await closerNameForSubmit(req.user!.id, req.user!.role, req.user!.name, data.closerName);
     const entry = await prisma.crmEntry.create({
       data: {
         fronterName: data.fronterName,
-        closerName: data.closerName,
+        closerName,
         customerName: data.customerName,
         customerNumber: storedNumber,
         customerZip: data.customerZip,
@@ -470,10 +472,11 @@ crmRouter.post(
     });
     const matchedLead = leadMatches.find((lead) => phoneKey(lead.phone) === key);
 
+    const closerName = await closerNameForSubmit(req.user!.id, req.user!.role, req.user!.name, data.closerName);
     const entry = await prisma.crmEntry.create({
       data: {
         fronterName: data.agentName,
-        closerName: data.closerName,
+        closerName,
         customerName: "No pickup",
         customerNumber: key,
         customerZip: "",

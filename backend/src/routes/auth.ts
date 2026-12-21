@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { asyncHandler, HttpError } from "../lib/http";
 import { AppRole, requireAuth, signToken } from "../middleware/auth";
+import { renamePortalPerson } from "../lib/renamePerson";
 
 export const authRouter = Router();
 
@@ -71,10 +72,17 @@ authRouter.patch(
       });
       if (taken) throw new HttpError(409, "That username is already in use");
     }
+    const current = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { role: true },
+    });
+    if (!current) throw new HttpError(401, "Account disabled");
+    const portalPerson = current.role === "CLOSER" || current.role === "AGENT";
+    if (data.name && portalPerson) await renamePortalPerson(req.user!.id, data.name);
     const user = await prisma.user.update({
       where: { id: req.user!.id },
       data: {
-        ...(data.name ? { name: data.name } : {}),
+        ...(data.name && !portalPerson ? { name: data.name } : {}),
         ...(email ? { email } : {}),
       },
       select: { id: true, name: true, email: true, role: true },

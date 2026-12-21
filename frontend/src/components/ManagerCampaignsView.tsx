@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { clearTabCache } from "@/lib/tabCache";
 import { Loader2 } from "lucide-react";
 
 interface Campaign {
@@ -32,6 +33,8 @@ export function ManagerCampaignsView() {
   const [closerEmail, setCloserEmail] = useState("");
   const [closerPassword, setCloserPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
 
   const loadCampaigns = async () => {
       const res = await apiRequest<{ campaigns: Campaign[] }>("/api/campaigns?scope=team");
@@ -80,6 +83,26 @@ export function ManagerCampaignsView() {
       );
     } catch (err: any) {
       setError(err.message || "Could not update closer");
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const saveName = async (member: Member) => {
+    const next = editingName.replace(/\s+/g, " ").trim();
+    if (!next) return;
+    setSavingId(member.id);
+    setError(null);
+    try {
+      await apiRequest(`/api/users/closers/${member.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: next }),
+      });
+      clearTabCache();
+      setMembers((current) => current.map((item) => (item.id === member.id ? { ...item, name: next } : item)));
+      setEditingId(null);
+    } catch (err: any) {
+      setError(err.message || "Could not rename closer");
     } finally {
       setSavingId(null);
     }
@@ -160,12 +183,23 @@ export function ManagerCampaignsView() {
                   <th className="px-4 py-3">Closer</th>
                   <th className="px-4 py-3">Username</th>
                   <th className="px-4 py-3">In campaign</th>
+                  <th className="px-4 py-3 text-right">Rename</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {members.map((member) => (
                   <tr key={member.id}>
-                    <td className="px-4 py-3 font-semibold text-slate-900">{member.name}</td>
+                    <td className="px-4 py-3 font-semibold text-slate-900">
+                      {editingId === member.id ? (
+                        <input
+                          value={editingName}
+                          onChange={(event) => setEditingName(event.target.value)}
+                          className="px-2 py-1 border border-slate-200 rounded-lg text-xs font-semibold w-40"
+                        />
+                      ) : (
+                        member.name
+                      )}
+                    </td>
                     <td className="px-4 py-3 font-mono text-slate-500">{member.email}</td>
                     <td className="px-4 py-3">
                       <button
@@ -175,6 +209,32 @@ export function ManagerCampaignsView() {
                       >
                         {member.active ? "Active" : "Inactive"}
                       </button>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {editingId === member.id ? (
+                        <div className="inline-flex gap-1.5">
+                          <button
+                            onClick={() => saveName(member)}
+                            disabled={savingId === member.id}
+                            className="px-3 py-1 rounded-lg bg-slate-900 text-white font-bold disabled:opacity-50"
+                          >
+                            Save
+                          </button>
+                          <button onClick={() => setEditingId(null)} className="px-3 py-1 rounded-lg border border-slate-200 font-bold">
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setEditingId(member.id);
+                            setEditingName(member.name);
+                          }}
+                          className="px-3 py-1 rounded-lg border border-slate-200 font-bold text-slate-700"
+                        >
+                          Rename
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

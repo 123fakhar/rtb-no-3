@@ -5,8 +5,11 @@ import { prisma } from "../lib/prisma";
 import { config } from "../config";
 import { asyncHandler, HttpError } from "../lib/http";
 import { requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
+import { renamePortalPerson } from "../lib/renamePerson";
 
 export const usersRouter = Router();
+
+const userSelect = { id: true, name: true, email: true, role: true, active: true, createdAt: true } as const;
 
 usersRouter.use(requireAuth);
 
@@ -51,9 +54,21 @@ usersRouter.post(
   })
 );
 
-usersRouter.use(requireAdmin);
+const renameSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+});
 
-const userSelect = { id: true, name: true, email: true, role: true, active: true, createdAt: true } as const;
+usersRouter.patch(
+  "/closers/:id",
+  requireSalesAccess,
+  asyncHandler(async (req, res) => {
+    const data = renameSchema.parse(req.body);
+    const user = await renamePortalPerson(req.params.id, data.name);
+    res.json({ user });
+  })
+);
+
+usersRouter.use(requireAdmin);
 
 usersRouter.get(
   "/",
@@ -103,10 +118,14 @@ usersRouter.patch(
       throw new HttpError(400, "You cannot deactivate your own account");
     }
     const data = updateSchema.parse(req.body);
+    const existing = await prisma.user.findUnique({ where: { id: req.params.id }, select: { role: true } });
+    if (!existing) throw new HttpError(404, "Account not found");
+    const portalPerson = existing.role === "CLOSER" || existing.role === "AGENT";
+    if (data.name && portalPerson) await renamePortalPerson(req.params.id, data.name);
     const user = await prisma.user.update({
       where: { id: req.params.id },
       data: {
-        name: data.name,
+        name: data.name && !portalPerson ? data.name.trim() : undefined,
         role: data.role,
         active: data.active,
         passwordHash: data.password ? await bcrypt.hash(data.password, config.bcryptRounds) : undefined,
