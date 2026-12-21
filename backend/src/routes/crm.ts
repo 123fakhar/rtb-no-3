@@ -344,8 +344,8 @@ crmRouter.get(
     const counted = withoutSheetDuplicates(allEntries);
     const entries = counted.filter((entry) => inRange(entry, from));
     const portalUsers = await prisma.user.findMany({
-      where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
-      select: { id: true, name: true, email: true },
+      where: { role: { in: ["CLOSER", "AGENT"] } },
+      select: { id: true, name: true, email: true, active: true },
     });
     const roster = rosterForPortalUsers(entries, portalUsers, { includeEmpty: true });
     let pending = 0;
@@ -655,12 +655,12 @@ crmRouter.get(
       select: { createdAt: true, reportedAt: true, customerNumber: true, status: true, buyerId: true, pingId: true, agentId: true, closerName: true, fronterName: true },
     })).filter(isPortalStat));
     const portalUsers = await prisma.user.findMany({
-      where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
-      select: { id: true, name: true, email: true },
+      where: { role: { in: ["CLOSER", "AGENT"] } },
+      select: { id: true, name: true, email: true, active: true },
     });
     const roster = rosterForPortalUsers(entries, portalUsers, { includeEmpty: true });
     const people = new Map<string, { id: string; name: string; email: string; pending: number; approved: number; rejected: number; total: number; approvalRate: number }>();
-    for (const row of roster.people) {
+    for (const row of roster.agents) {
       const key = personKey(row.name);
       if (!people.has(key)) people.set(key, { id: key, ...row, approvalRate: 0 });
     }

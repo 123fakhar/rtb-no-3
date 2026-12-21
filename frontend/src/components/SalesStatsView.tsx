@@ -175,8 +175,8 @@ export function SalesStatsView() {
           ))}
         </div>
       )}
-      <StatsTable title="Agents" hint="People with an RTB login who opened these sales." rows={visibleAgents} empty={needle ? "No agent matches that search." : "No sales yet."} />
-      <StatsTable title="Closers" hint="People with an RTB login who closed these sales." rows={visibleClosers} showEmail empty={needle ? "No closer matches that search." : "No sales yet."} />
+      <StatsTable title="Agents" hint="Fronters named on these sales. Closers are listed separately." rows={visibleAgents} empty={needle ? "No agent matches that search." : "No sales yet."} />
+      <StatsTable title="Closers" hint="Closers with an RTB login who closed these sales." rows={visibleClosers} showEmail empty={needle ? "No closer matches that search." : "No sales yet."} />
     </div>
   );
 }

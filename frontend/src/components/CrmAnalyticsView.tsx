@@ -367,7 +367,7 @@ export function CrmAnalyticsView() {
             Agent Performance Rankings
           </h3>
           <span className="text-xs text-slate-400 font-medium">
-            {agentPerformance.length} registered agents
+            {agentPerformance.length} agents
           </span>
         </div>
 
@@ -423,18 +423,19 @@ export function CrmAnalyticsView() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <PersonTable title="Agents" rows={agents} empty={needle ? "No agent matches that search." : "No agent sales yet."} />
-        <PersonTable title="Closers" rows={closers} empty={needle ? "No closer matches that search." : "No closer sales yet."} />
+        <PersonTable title="Agents" hint="Fronters named on the sale" rows={agents} empty={needle ? "No agent matches that search." : "No agent sales yet."} />
+        <PersonTable title="Closers" hint="Closers who closed the sale" rows={closers} empty={needle ? "No closer matches that search." : "No closer sales yet."} />
       </div>
     </div>
   );
 }
 
-function PersonTable({ title, rows, empty }: { title: string; rows: any[]; empty: string }) {
+function PersonTable({ title, hint, rows, empty }: { title: string; hint?: string; rows: any[]; empty: string }) {
   return (
     <div className="kukie-card-static overflow-hidden">
       <div className="p-5 border-b border-slate-100">
         <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">{title}</h3>
+        {hint ? <p className="mt-1 text-[11px] text-slate-400">{hint}</p> : null}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">

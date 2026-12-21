@@ -146,37 +146,62 @@ function statusOf(status: string): "pending" | "approved" | "rejected" {
   return "approved";
 }
 
-type PortalUser = { id: string; name: string; email: string };
+type PortalUser = { id: string; name: string; email: string; active?: boolean };
+
+function addStatus(stat: PersonStat, status: string) {
+  stat[statusOf(status)] += 1;
+  stat.total += 1;
+}
 
 /**
- * Agents and closers are active RTB logins. Sheet-only names and placeholder
- * accounts such as "Closer 10" stay out. A person can be in both lists.
+ * Agents are the fronters named on the sale. Closers are the RTB logins who closed it.
+ * A closer account is not listed as an agent, even when that closer submitted the CRM form.
  */
 export function rosterForPortalUsers(
   entries: Array<HistoryRow & { agentId?: string | null }>,
   users: PortalUser[],
   options?: { includeEmpty?: boolean }
 ) {
-  const current = users.filter((user) => displayName(user.name));
-  const tally = (matches: (entry: HistoryRow & { agentId?: string | null }, user: PortalUser) => boolean): PersonStat[] => {
-    const rows = current.map((user) => {
-      const stat: PersonStat = { name: user.name, email: user.email, pending: 0, approved: 0, rejected: 0, total: 0 };
-      for (const entry of entries) {
-        if (!matches(entry, user)) continue;
-        stat[statusOf(entry.status)] += 1;
-        stat.total += 1;
-      }
-      return stat;
-    });
-    return rows
-      .filter((row) => options?.includeEmpty || row.total > 0)
+  const current = users.filter((user) => user.active !== false && displayName(user.name));
+  const closerKeys = new Set(users.map((user) => personKey(user.name)).filter((key) => key.length >= 3));
+
+  const agents = new Map<string, PersonStat>();
+  for (const entry of entries) {
+    const shown = displayName(entry.fronterName);
+    if (!shown || closerKeys.has(shown.key)) continue;
+    const stat = agents.get(shown.key) ?? { name: shown.name, email: "", pending: 0, approved: 0, rejected: 0, total: 0 };
+    if (shown.name.length > stat.name.length) stat.name = shown.name;
+    addStatus(stat, entry.status);
+    agents.set(shown.key, stat);
+  }
+
+  const closers = current.map((user) => {
+    const stat: PersonStat = { name: user.name, email: user.email, pending: 0, approved: 0, rejected: 0, total: 0 };
+    for (const entry of entries) {
+      if (personKey(entry.closerName) !== personKey(user.name)) continue;
+      addStatus(stat, entry.status);
+    }
+    return stat;
+  });
+
+  const people = current.map((user) => {
+    const stat: PersonStat = { name: user.name, email: user.email, pending: 0, approved: 0, rejected: 0, total: 0 };
+    for (const entry of entries) {
+      if (!recordBelongsTo(entry, user)) continue;
+      addStatus(stat, entry.status);
+    }
+    return stat;
+  });
+
+  const visible = (rows: PersonStat[], keepEmpty: boolean) =>
+    rows
+      .filter((row) => keepEmpty || row.total > 0)
       .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  };
 
   return {
-    agents: tally((entry, user) => entry.agentId === user.id || personKey(entry.fronterName) === personKey(user.name)),
-    closers: tally((entry, user) => personKey(entry.closerName) === personKey(user.name)),
-    people: tally((entry, user) => recordBelongsTo(entry, user)),
+    agents: visible([...agents.values()], false),
+    closers: visible(closers, Boolean(options?.includeEmpty)),
+    people: visible(people, Boolean(options?.includeEmpty)),
   };
 }
 
