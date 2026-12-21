@@ -39,6 +39,19 @@ export function shiftStartInstant(parts: Pick<ShiftParts, "year" | "month" | "da
   return new Date(Date.UTC(parts.year, parts.month, parts.day, 13, 30, 0));
 }
 
+/** The business month starts on the 21st at 6:30 PM and runs until the next 21st. */
+export function businessMonthStart(parts: Pick<ShiftParts, "year" | "month" | "day">) {
+  if (parts.day >= 21) return { year: parts.year, month: parts.month, day: 21 };
+  const previous = new Date(Date.UTC(parts.year, parts.month - 1, 21));
+  return { year: previous.getUTCFullYear(), month: previous.getUTCMonth(), day: 21 };
+}
+
+export function businessMonthKey(parts: Pick<ShiftParts, "year" | "month" | "day">) {
+  const start = businessMonthStart(parts);
+  const month = String(start.month + 1).padStart(2, "0");
+  return `${start.year}-${month}-21`;
+}
+
 export type PeriodRange = "day" | "week" | "month" | "quarter" | "year";
 
 export function periodStart(range: PeriodRange, now = new Date()) {
@@ -47,7 +60,7 @@ export function periodStart(range: PeriodRange, now = new Date()) {
   if (range === "quarter") {
     return shiftStartInstant({ year: parts.year, month: Math.floor(parts.month / 3) * 3, day: 1 });
   }
-  if (range === "month") return shiftStartInstant({ ...parts, day: 1 });
+  if (range === "month") return shiftStartInstant(businessMonthStart(parts));
   if (range === "week") {
     const back = parts.weekday === 0 ? 6 : parts.weekday - 1;
     const monday = new Date(Date.UTC(parts.year, parts.month, parts.day - back));

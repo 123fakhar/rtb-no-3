@@ -69,7 +69,7 @@ export function PerformanceCharts({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           {!embedded && <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-900">{title}</h1>}
-          <p className="text-xs text-slate-500 mt-1">{subtitle} The shift runs from 6:30 PM to 5:00 AM Pakistan time.</p>
+          <p className="text-xs text-slate-500 mt-1">{subtitle} The shift runs from 6:30 PM to 5:00 AM Pakistan time. The month runs from the 21st to the next 21st.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <select value={campaignId} onChange={(event) => setCampaignId(event.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">

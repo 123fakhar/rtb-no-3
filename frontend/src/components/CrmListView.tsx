@@ -193,7 +193,7 @@ export function CrmListView({
           </h1>
           <p className="text-xs text-slate-500 mt-1">
             {isAdmin
-              ? "All submissions with full phone numbers. Only an admin can accept or reject a sale."
+              ? "All submissions with full phone numbers. Only an admin can accept or reject a sale. The month runs from the 21st to the next 21st."
               : seesPhone
               ? "Every closer's sales. You can see the numbers and edit a submitted CRM form. Only an admin can accept or reject a sale."
               : "Your customer submissions. First 3 digits are masked. Revenue is hidden."}

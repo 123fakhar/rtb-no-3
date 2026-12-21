@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { asyncHandler, HttpError } from "../lib/http";
 import { isCloserRole, requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
-import { periodStart, shiftParts } from "../lib/pkt";
+import { businessMonthKey, businessMonthStart, periodStart, shiftParts } from "../lib/pkt";
 import { loadPortalEntries } from "../lib/portalCache";
 import { cachedJson } from "../lib/responseCache";
 import { crmReviewWhere, entryWhen, isEditableCrmForm, isPortalStat, isSalesBook, noPickupHistoryWhere, personKey, recordedSaleWhere, rosterForPortalUsers, salesBookWhere, withoutSheetDuplicates } from "../lib/records";
@@ -762,9 +762,10 @@ crmRouter.get(
     const totals = { total: 0, pending: 0, approved: 0, rejected: 0, approvalRate: 0 };
     const daysMap = new Map<string, { date: string; pending: number; approved: number; rejected: number; total: number }>();
     const nowParts = shiftParts(new Date());
+    const currentMonth = businessMonthStart(nowParts);
     for (let i = 11; i >= 0; i -= 1) {
-      const monthDate = new Date(Date.UTC(nowParts.year, nowParts.month - i, 1));
-      const dateKey = `${monthDate.getUTCFullYear()}-${String(monthDate.getUTCMonth() + 1).padStart(2, "0")}`;
+      const monthDate = new Date(Date.UTC(currentMonth.year, currentMonth.month - i, 21));
+      const dateKey = `${monthDate.getUTCFullYear()}-${String(monthDate.getUTCMonth() + 1).padStart(2, "0")}-21`;
       daysMap.set(dateKey, { date: dateKey, pending: 0, approved: 0, rejected: 0, total: 0 });
     }
 
@@ -777,7 +778,7 @@ crmRouter.get(
       const when = entry.pingId === "sheet-import" ? entry.reportedAt : entry.createdAt;
       if (!when) continue;
       const parts = shiftParts(when);
-      const bucket = daysMap.get(`${parts.year}-${String(parts.month + 1).padStart(2, "0")}`);
+      const bucket = daysMap.get(businessMonthKey(parts));
       if (!bucket) continue;
       bucket.total += 1;
       if (status === "pending") bucket.pending += 1;
@@ -885,16 +886,17 @@ crmRouter.get(
       `${parts.year}-${String(parts.month + 1).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
     const todayKey = dayText(nowParts);
     const thisWeek = weekKey(nowParts);
-    const thisMonth = `${nowParts.year}-${String(nowParts.month + 1).padStart(2, "0")}`;
+    const thisMonth = businessMonthKey(nowParts);
 
     const dayMap = new Map<string, number>();
     const weekMap = new Map<string, number>();
     const monthMap = new Map<string, number>();
     for (let i = 13; i >= 0; i -= 1) dayMap.set(dayText(shift(-i)), 0);
     for (let i = 11; i >= 0; i -= 1) weekMap.set(weekKey(shift(-i * 7)), 0);
+    const currentMonth = businessMonthStart(nowParts);
     for (let i = 11; i >= 0; i -= 1) {
-      const parts = shift(0, -i);
-      monthMap.set(`${parts.year}-${String(parts.month + 1).padStart(2, "0")}`, 0);
+      const monthDate = new Date(Date.UTC(currentMonth.year, currentMonth.month - i, 21));
+      monthMap.set(`${monthDate.getUTCFullYear()}-${String(monthDate.getUTCMonth() + 1).padStart(2, "0")}-21`, 0);
     }
 
     const totals = { day: 0, week: 0, month: 0, all: entries.length };
@@ -902,7 +904,7 @@ crmRouter.get(
       const parts = localParts(entry.createdAt, tzOffsetMin);
       const day = dayText(parts);
       const week = weekKey(parts);
-      const month = `${parts.year}-${String(parts.month + 1).padStart(2, "0")}`;
+      const month = businessMonthKey(parts);
       if (dayMap.has(day)) dayMap.set(day, (dayMap.get(day) || 0) + 1);
       if (weekMap.has(week)) weekMap.set(week, (weekMap.get(week) || 0) + 1);
       if (monthMap.has(month)) monthMap.set(month, (monthMap.get(month) || 0) + 1);

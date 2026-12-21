@@ -123,7 +123,7 @@ export function SalesStatsView({ section = "all" }: { section?: "all" | "agents"
         <div>
           <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-900">{title}</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Accepted sheet rows are CRM approved. No-pickup rows are CRM rejected. Leads also include every lead a closer submits. The shift runs from 6:30 PM to 5:00 AM Pakistan time.
+            Accepted sheet rows are CRM approved. No-pickup rows are CRM rejected. Leads also include every lead a closer submits. The shift runs from 6:30 PM to 5:00 AM Pakistan time. The month runs from the 21st to the next 21st.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
