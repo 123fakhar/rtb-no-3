@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma";
-import { crmReviewWhere, entryWhen, isPortalStat, isSalesBook, portalStatsWhere, recordBelongsTo, withoutSheetDuplicates } from "../lib/records";
+import { loadPortalEntries } from "../lib/portalCache";
+import { crmReviewWhere, entryWhen, isSalesBook, recordBelongsTo } from "../lib/records";
 
 export interface DashboardQuery {
   from: Date;
@@ -103,22 +104,20 @@ function enumerateBuckets(from: Date, to: Date, tzOffsetMin: number, hourly: boo
   return keys;
 }
 
+let stateCache: { at: number; rows: { state: string }[] } | null = null;
+
+async function loadStates() {
+  if (stateCache && Date.now() - stateCache.at < 5 * 60_000) return stateCache.rows;
+  const rows = await prisma.lead.findMany({ distinct: ["state"], select: { state: true }, orderBy: { state: "asc" } });
+  stateCache = { at: Date.now(), rows };
+  return rows;
+}
+
 async function salesInRange(from: Date, to: Date) {
-  const rows = withoutSheetDuplicates((await prisma.crmEntry.findMany({
-    where: {
-      kind: "SALE",
-      OR: [
-        { pingId: null, createdAt: { gte: from, lte: to } },
-        { AND: [{ pingId: { not: "sheet-import" } }, { createdAt: { gte: from, lte: to } }] },
-        { pingId: "sheet-import", status: "REJECTED", reportedAt: { gte: from, lte: to } },
-      ],
-    },
-    select: { status: true, pingId: true, buyerId: true, customerNumber: true, createdAt: true, reportedAt: true },
-  })).filter((entry) => {
-    if (!isPortalStat(entry)) return false;
+  const rows = (await loadPortalEntries()).filter((entry) => {
     const when = entryWhen(entry);
     return when != null && when >= from && when <= to;
-  }));
+  });
   const data = { sold: 0, pending: 0, approved: 0, rejected: 0 };
   for (const entry of rows) {
     if (isSalesBook(entry) || entry.status === "APPROVED") {
@@ -184,7 +183,7 @@ export async function dashboard(query: DashboardQuery) {
         httpStatus: true,
         durationMs: true,
         createdAt: true,
-        lead: { select: { campaignId: true, phone: true } },
+        lead: { select: { campaignId: true } },
         buyer: { select: { provider: true } },
         config: { select: { provider: true, campaignId: true } },
       },
@@ -199,7 +198,7 @@ export async function dashboard(query: DashboardQuery) {
       select: { id: true, name: true, active: true },
       orderBy: { name: "asc" },
     }),
-    prisma.lead.findMany({ distinct: ["state"], select: { state: true }, orderBy: { state: "asc" } }),
+    loadStates(),
     prisma.$queryRaw`SELECT 1`.then(() => true).catch(() => false),
     prisma.ping.count({ where: { createdAt: { gte: minuteAgo } } }),
     prisma.ping.count({
@@ -461,7 +460,15 @@ export async function dashboard(query: DashboardQuery) {
     }))
     .sort((a, b) => b.count - a.count);
 
-  const activity = filteredPings.slice(0, 20).map((ping) => {
+  const activityPings = filteredPings.slice(0, 20);
+  const activityLeads = activityPings.length
+    ? await prisma.lead.findMany({
+        where: { id: { in: [...new Set(activityPings.map((ping) => ping.leadId))] } },
+        select: { id: true, phone: true },
+      })
+    : [];
+  const activityPhone = new Map(activityLeads.map((lead) => [lead.id, lead.phone]));
+  const activity = activityPings.map((ping) => {
     const bid = ping.bid == null ? null : money(ping.bid);
     const won = ping.status === "RESERVED" && bid != null && bid > 0;
     return {
@@ -469,7 +476,7 @@ export async function dashboard(query: DashboardQuery) {
       at: ping.createdAt.toISOString(),
       leadId: ping.leadId,
       leadLabel: `#${ping.leadId.slice(-6)}`,
-      phone: ping.lead?.phone ?? "",
+      phone: activityPhone.get(ping.leadId) ?? "",
       campaign: campaignName.get(ping.config?.campaignId ?? ping.lead?.campaignId ?? "") ?? "Unassigned",
       buyer: (ping.buyerId && buyerName.get(ping.buyerId)) || "Buyer",
       bid: won || ping.status === "RESERVED" || (bid != null && bid > 0) ? bid : null,
@@ -552,14 +559,11 @@ export async function performanceForUser(userId: string) {
   if (!user) return null;
 
   const [entries, submittedLeads, revenueAgg] = await Promise.all([
-    prisma.crmEntry.findMany({
-      where: portalStatsWhere(null),
-      select: { agentId: true, closerName: true, fronterName: true, customerNumber: true, createdAt: true, status: true, pingId: true, buyerId: true },
-    }),
+    loadPortalEntries(),
     prisma.lead.count({ where: { agentId: userId } }),
     prisma.lead.aggregate({ where: { agentId: userId }, _sum: { revenue: true } }),
   ]);
-  const mine = withoutSheetDuplicates(entries.filter((entry) => isPortalStat(entry) && recordBelongsTo(entry, user)));
+  const mine = entries.filter((entry) => recordBelongsTo(entry, user));
   const crm = { PENDING: 0, APPROVED: 0, REJECTED: 0 };
   let sold = 0;
   for (const entry of mine) {

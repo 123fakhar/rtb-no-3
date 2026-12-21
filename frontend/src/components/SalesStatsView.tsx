@@ -82,9 +82,7 @@ export function SalesStatsView({ section = "all" }: { section?: "all" | "agents"
     loadSales();
   }, [loadSales]);
 
-  useLiveRefresh(() => {
-    loadSales(true);
-  });
+  useLiveRefresh(() => loadSales(true));
 
   const download = async (kind: "sales" | "no-pickup", downloadRange: Range = range) => {
     setDownloading(`${kind}:${downloadRange}`);
@@ -106,8 +104,10 @@ export function SalesStatsView({ section = "all" }: { section?: "all" | "agents"
   const needle = query.trim().toLowerCase();
   const matches = (row: SalesRow) =>
     !needle || row.name.toLowerCase().includes(needle) || (row.email || "").toLowerCase().includes(needle);
-  const visibleAgents = agents.filter((row) => matches(row) && (needle || row.total > 0));
-  const visibleClosers = closers.filter((row) => matches(row) && (needle || row.total > 0));
+  const matchedAgents = agents.filter((row) => matches(row) && (needle || row.total > 0));
+  const matchedClosers = closers.filter((row) => matches(row) && (needle || row.total > 0));
+  const visibleAgents = needle ? matchedAgents : matchedAgents.slice(0, 40);
+  const visibleClosers = needle ? matchedClosers : matchedClosers.slice(0, 40);
 
   if (loading && agents.length === 0 && closers.length === 0) {
     return (
@@ -191,10 +191,10 @@ export function SalesStatsView({ section = "all" }: { section?: "all" | "agents"
         </div>
       )}
       {showAgents && (
-        <StatsTable title="Agents" hint="Fronters named on these sales. Closers are listed separately." rows={visibleAgents} empty={needle ? "No agent matches that search." : "No sales yet."} />
+        <StatsTable title="Agents" hint={needle || matchedAgents.length <= 40 ? "Fronters named on these sales. Closers are listed separately." : `Showing the top 40 of ${matchedAgents.length} fronters. Search to find anyone.`} rows={visibleAgents} empty={needle ? "No agent matches that search." : "No sales yet."} />
       )}
       {showClosers && (
-        <StatsTable title="Closers" hint="Closers with an RTB login who closed these sales." rows={visibleClosers} showEmail empty={needle ? "No closer matches that search." : "No sales yet."} />
+        <StatsTable title="Closers" hint={needle || matchedClosers.length <= 40 ? "Closers with an RTB login who closed these sales." : `Showing the top 40 of ${matchedClosers.length} closers. Search to find anyone.`} rows={visibleClosers} showEmail empty={needle ? "No closer matches that search." : "No sales yet."} />
       )}
     </div>
   );

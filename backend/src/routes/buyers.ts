@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/http";
 import { requireAdmin, requireAuth } from "../middleware/auth";
+import { cachedJson, clearResponseCache } from "../lib/responseCache";
 
 export const buyersRouter = Router();
 
@@ -22,22 +23,22 @@ buyersRouter.get(
   "/",
   asyncHandler(async (req, res) => {
     const seeSetup = req.user?.role === "ADMIN" || req.user?.role === "MANAGER";
-    if (!seeSetup) {
-      const buyers = await prisma.buyer.findMany({
+    const buyers = await cachedJson(`buyers:${seeSetup ? "setup" : "list"}`, async () => {
+      if (!seeSetup) {
+        return prisma.buyer.findMany({
+          orderBy: [{ priority: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, status: true },
+        });
+      }
+      return prisma.buyer.findMany({
         orderBy: [{ priority: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, status: true },
-      });
-      res.json({ buyers });
-      return;
-    }
-    const buyers = await prisma.buyer.findMany({
-      orderBy: [{ priority: "asc" }, { name: "asc" }],
-      include: {
-        _count: { select: { configs: true } },
-        configs: {
-          select: { id: true, name: true, provider: true, status: true, campaign: { select: { name: true } } },
+        include: {
+          _count: { select: { configs: true } },
+          configs: {
+            select: { id: true, name: true, provider: true, status: true, campaign: { select: { name: true } } },
+          },
         },
-      },
+      });
     });
     res.json({ buyers });
   })
@@ -54,6 +55,7 @@ buyersRouter.post(
         _count: { select: { configs: true, pings: true } },
       },
     });
+    clearResponseCache();
     res.status(201).json({ buyer });
   })
 );
@@ -71,6 +73,7 @@ buyersRouter.patch(
         configs: { select: { id: true, name: true, provider: true, status: true } },
       },
     });
+    clearResponseCache();
     res.json({ buyer });
   })
 );
@@ -80,6 +83,7 @@ buyersRouter.delete(
   requireAdmin,
   asyncHandler(async (req, res) => {
     await prisma.buyer.delete({ where: { id: req.params.id } });
+    clearResponseCache();
     res.status(204).end();
   })
 );

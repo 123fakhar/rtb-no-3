@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/http";
 import { canSeeRevenue, requireAdmin, requireAuth } from "../middleware/auth";
+import { clearPortalCache } from "../lib/portalCache";
+import { clearResponseCache } from "../lib/responseCache";
 import { agentPerformance, dashboard, performanceForUser, type DashboardQuery } from "../services/analytics";
 
 export const analyticsRouter = Router();
@@ -36,6 +38,8 @@ function dashboardCacheKey(query: DashboardQuery) {
 
 export function clearDashboardCache() {
   dashboardCache.clear();
+  clearPortalCache();
+  clearResponseCache();
 }
 
 function loadDashboard(query: DashboardQuery) {

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import { useLiveRefresh } from "@/lib/liveRefresh";
+import { putCache, takeCache } from "@/lib/tabCache";
 import { Loader2 } from "lucide-react";
 import { SalesTrend } from "./SalesTrend";
 
@@ -30,8 +31,9 @@ export function PerformanceCharts({
   const [campaignId, setCampaignId] = useState("");
   const [userId, setUserId] = useState("");
   const [did, setDid] = useState("");
-  const [data, setData] = useState<Trends | null>(null);
-  const [loading, setLoading] = useState(true);
+  const trendKey = `trends:${showFilters ? "all" : "mine"}:${campaignId}:${userId}:${did}`;
+  const [data, setData] = useState<Trends | null>(() => takeCache<Trends>("trends:all::::") ?? takeCache<Trends>("trends:mine::::") ?? null);
+  const [loading, setLoading] = useState(() => takeCache("trends:all::::") == null && takeCache("trends:mine::::") == null);
   const [error, setError] = useState<string | null>(null);
 
   const loadTrends = useCallback((silent = false) => {
@@ -39,15 +41,20 @@ export function PerformanceCharts({
     if (campaignId) params.set("campaignId", campaignId);
     if (showFilters && userId) params.set("userId", userId);
     if (did) params.set("did", did);
-    if (!silent) setLoading(true);
+    const cached = takeCache<Trends>(trendKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else if (!silent) setLoading(true);
     return apiRequest<Trends>(`/api/crm/trends?${params.toString()}`)
       .then((res) => {
         setData(res);
+        putCache(trendKey, res);
         setError(null);
       })
       .catch((err) => setError(err.message || "Could not load sales"))
       .finally(() => setLoading(false));
-  }, [campaignId, userId, did, showFilters]);
+  }, [campaignId, userId, did, showFilters, trendKey]);
 
   useEffect(() => {
     loadTrends();

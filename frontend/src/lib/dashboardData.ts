@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { useTabActive } from "@/lib/liveRefresh";
 
 export type RangePreset = "today" | "7d" | "30d" | "custom";
 
@@ -219,6 +220,21 @@ export function clearDashboardCache() {
   dashboardCache.clear();
 }
 
+export function prefetchDashboard(filters: DashFilters = emptyFilters()) {
+  const query = dashboardQuery(filters);
+  const key = filtersKey(filters);
+  if (dashboardCache.has(key) || dashboardInflight.has(query)) return;
+  const pending = apiRequest<DashboardData>(`/api/analytics/dashboard?${query}`)
+    .then((res) => {
+      dashboardCache.set(key, res);
+      return res;
+    })
+    .finally(() => {
+      dashboardInflight.delete(query);
+    });
+  dashboardInflight.set(query, pending);
+}
+
 function filtersKey(filters: DashFilters) {
   return [
     filters.preset,
@@ -240,6 +256,7 @@ export function useDashboard(filters: DashFilters, pollMs = 8000) {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const keyRef = useRef(key);
   keyRef.current = key;
+  const active = useTabActive();
 
   const load = useCallback(
     async (silent: boolean) => {
@@ -279,13 +296,14 @@ export function useDashboard(filters: DashFilters, pollMs = 8000) {
       setData(null);
       setLoading(true);
     }
+    if (!active) return;
     load(Boolean(cached));
     const timer = window.setInterval(() => {
       if (document.visibilityState === "hidden") return;
       load(true);
     }, pollMs);
     return () => window.clearInterval(timer);
-  }, [load, pollMs, key]);
+  }, [load, pollMs, key, active]);
 
   return { data, loading, error, updatedAt, refresh: () => load(false) };
 }

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
-import { clearTabCache } from "@/lib/tabCache";
+import { clearTabCache, putCache, takeCache } from "@/lib/tabCache";
 import { clearDashboardCache } from "@/lib/dashboardData";
 import { useLiveRefresh } from "@/lib/liveRefresh";
 import { useAuth } from "@/context/AuthContext";
@@ -21,6 +21,22 @@ interface CrmListViewProps {
   title?: string;
 }
 
+type CrmRange = "all" | "day" | "prev-week" | "week" | "month" | "quarter" | "year";
+
+const crmRanges: { id: CrmRange; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "day", label: "Today" },
+  { id: "prev-week", label: "Previous week" },
+  { id: "week", label: "This week" },
+  { id: "month", label: "This month" },
+  { id: "quarter", label: "Quarter" },
+  { id: "year", label: "Year" },
+];
+
+function crmListCacheKey(page: number, search: string, status: string, range: string) {
+  return `crm-list:${page}:${search}:${status}:${range}`;
+}
+
 export function CrmListView({
   onNewSubmissionClick,
   title = "CRM Submissions",
@@ -28,32 +44,42 @@ export function CrmListView({
   const { user, isAdmin, isManager } = useAuth();
   const seesPhone = user?.role === "ADMIN" || user?.role === "MANAGER";
   const canEdit = isAdmin || isManager;
-  const [entries, setEntries] = useState<any[]>([]);
+  const [range, setRange] = useState<CrmRange>("all");
+  const [entries, setEntries] = useState<any[]>(() => takeCache<{ entries: any[]; total: number }>(crmListCacheKey(1, "", "", "all"))?.entries ?? []);
   const [buyers, setBuyers] = useState<{ id: string; name: string }[]>([]);
   const [campaigns, setCampaigns] = useState<{ id: string; name: string; vertical?: string }[]>([]);
   const [editing, setEditing] = useState<any | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => takeCache(crmListCacheKey(1, "", "", "all")) == null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState(() => takeCache<{ entries: any[]; total: number }>(crmListCacheKey(1, "", "", "all"))?.total ?? 0);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   const loadEntries = async (silent = false) => {
-    if (!silent) setLoading(true);
+    const cacheKey = crmListCacheKey(page, debouncedSearch, statusFilter, range);
+    const cached = takeCache<{ entries: any[]; total: number }>(cacheKey);
+    if (cached) {
+      setEntries(cached.entries);
+      setTotal(cached.total);
+      setLoading(false);
+    } else if (!silent) setLoading(true);
     try {
       const q = new URLSearchParams({
         page: String(page),
         limit: "50",
         ...(debouncedSearch ? { search: debouncedSearch } : {}),
         ...(statusFilter ? { status: statusFilter } : {}),
+        ...(isAdmin && range !== "all" ? { range } : {}),
       });
       const res = await apiRequest<{ entries: any[]; pagination: { total: number; totalPages: number } }>(`/api/crm?${q.toString()}`);
+      const totalRows = res.pagination?.total ?? res.entries.length;
       setEntries(res.entries);
-      setTotal(res.pagination?.total ?? res.entries.length);
+      setTotal(totalRows);
+      putCache(cacheKey, { entries: res.entries, total: totalRows });
     } catch (err) {
       console.error("Failed to load CRM entries:", err);
     } finally {
@@ -68,11 +94,9 @@ export function CrmListView({
 
   useEffect(() => {
     loadEntries();
-  }, [debouncedSearch, statusFilter, page]);
+  }, [debouncedSearch, statusFilter, page, range, isAdmin]);
 
-  useLiveRefresh(() => {
-    loadEntries(true);
-  });
+  useLiveRefresh(() => loadEntries(true));
 
   useEffect(() => {
     if (!canEdit) return;
@@ -224,6 +248,24 @@ export function CrmListView({
           )}
         </div>
       </div>
+
+      {isAdmin && (
+        <div className="flex flex-wrap gap-2">
+          {crmRanges.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setRange(item.id);
+                setPage(1);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-bold ${range === item.id ? "bg-slate-900 text-white" : "bg-white text-slate-700 border border-slate-200"}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* CRM Submissions Table */}
       <div className="kukie-card-static overflow-hidden">

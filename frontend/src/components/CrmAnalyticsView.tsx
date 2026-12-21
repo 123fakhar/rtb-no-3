@@ -63,9 +63,7 @@ export function CrmAnalyticsView() {
     loadAnalytics();
   }, [loadAnalytics]);
 
-  useLiveRefresh(() => {
-    loadAnalytics();
-  });
+  useLiveRefresh(() => loadAnalytics());
 
   if (error && !data) {
     return <div className="p-10 text-sm text-rose-700">{error}</div>;
@@ -86,8 +84,10 @@ export function CrmAnalyticsView() {
   const needle = query.trim().toLowerCase();
   const matches = (row: { name?: string; email?: string }) =>
     !needle || String(row.name || "").toLowerCase().includes(needle) || String(row.email || "").toLowerCase().includes(needle);
-  const agentPerformance = (data.agentPerformance || []).filter((row) => matches(row) && (needle || row.total > 0));
-  const agents = (data.agents || []).filter((row) => matches(row) && (needle || row.total > 0));
+  const matchedPerformance = (data.agentPerformance || []).filter((row) => matches(row) && (needle || row.total > 0));
+  const agentPerformance = needle ? matchedPerformance : matchedPerformance.slice(0, 25);
+  const matchedAgents = (data.agents || []).filter((row) => matches(row) && (needle || row.total > 0));
+  const agents = needle ? matchedAgents : matchedAgents.slice(0, 40);
   const closers = (data.closers || []).filter((row) => matches(row) && (needle || row.total > 0));
 
   const closerChartData = closers.slice(0, 10).map((closer) => ({
@@ -146,7 +146,7 @@ export function CrmAnalyticsView() {
             {totals.total}
           </div>
           <span className="text-[11px] text-slate-400 mt-1 block">
-            Across {agentPerformance.length} agents
+            Across {matchedPerformance.length} agents
           </span>
         </div>
 
@@ -367,7 +367,7 @@ export function CrmAnalyticsView() {
             Agent Performance Rankings
           </h3>
           <span className="text-xs text-slate-400 font-medium">
-            {agentPerformance.length} agents
+            {needle ? `${agentPerformance.length} agents` : `Top ${agentPerformance.length} agents`}
           </span>
         </div>
 

@@ -30,7 +30,7 @@ export function NoPickupListView({ onNew }: { onNew?: () => void }) {
     const cached = takeCache<NoPickupRow[]>("no-pickups");
     if (cached) setRows(cached);
     else setLoading(true);
-    apiRequest<{ entries: NoPickupRow[] }>("/api/crm/no-pickup")
+    return apiRequest<{ entries: NoPickupRow[] }>("/api/crm/no-pickup")
       .then((res) => {
         setRows(res.entries);
         putCache("no-pickups", res.entries);

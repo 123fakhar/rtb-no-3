@@ -5,7 +5,9 @@ import { prisma } from "../lib/prisma";
 import { asyncHandler, HttpError } from "../lib/http";
 import { isCloserRole, requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
 import { periodStart, shiftParts } from "../lib/pkt";
-import { crmReviewWhere, entryWhen, isEditableCrmForm, isPortalStat, isSalesBook, noPickupHistoryWhere, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers, salesBookWhere, withoutSheetDuplicates } from "../lib/records";
+import { loadPortalEntries } from "../lib/portalCache";
+import { cachedJson } from "../lib/responseCache";
+import { crmReviewWhere, entryWhen, isEditableCrmForm, isPortalStat, isSalesBook, noPickupHistoryWhere, personKey, recordedSaleWhere, rosterForPortalUsers, salesBookWhere, withoutSheetDuplicates } from "../lib/records";
 import { closerNameForSubmit } from "../lib/renamePerson";
 import { phoneKey, syncLeadSale } from "../services/sale";
 import { clearDashboardCache } from "./analytics";
@@ -108,6 +110,8 @@ crmRouter.get(
     const status = typeof req.query.status === "string" ? req.query.status.toUpperCase() : undefined;
     const campaignId = typeof req.query.campaignId === "string" ? req.query.campaignId : undefined;
     const agentId = typeof req.query.agentId === "string" ? req.query.agentId : undefined;
+    const range = typeof req.query.range === "string" ? req.query.range : "all";
+    const rangeBounds = crmListRange(range);
 
     // Filter by agent for non-admin if viewing their own, or allow agent to see their submissions
     const agentFilter = !seeAll && req.query.all !== "true" ? req.user!.id : agentId;
@@ -139,6 +143,7 @@ crmRouter.get(
               ],
             }]
           : []),
+        ...(rangeBounds ? [crmRangeWhere(rangeBounds)] : []),
       ],
     };
 
@@ -380,6 +385,28 @@ crmRouter.patch(
  * Performance analytics of each agent, breakdown of submissions (pending, approved, rejected),
  * daily trend, and campaign distribution.
  */
+function crmListRange(range: string): { from: Date; to: Date | null } | null {
+  if (range === "prev-week") {
+    const to = periodStart("week");
+    return { from: new Date(to.getTime() - 7 * 24 * 60 * 60 * 1000), to };
+  }
+  if (range === "day" || range === "week" || range === "month" || range === "quarter" || range === "year") {
+    return { from: periodStart(range), to: null };
+  }
+  return null;
+}
+
+function crmRangeWhere(bounds: { from: Date; to: Date | null }): Prisma.CrmEntryWhereInput {
+  const window = { gte: bounds.from, ...(bounds.to ? { lt: bounds.to } : {}) };
+  return {
+    OR: [
+      { pingId: "sheet-import", reportedAt: window },
+      { pingId: null, createdAt: window },
+      { pingId: { not: "sheet-import" }, createdAt: window },
+    ],
+  };
+}
+
 function rangeStart(range: string, _tzOffsetMin: number) {
   if (range === "week" || range === "month" || range === "quarter" || range === "year") return periodStart(range);
   return periodStart("day");
@@ -399,59 +426,48 @@ crmRouter.get(
     const tzRaw = Number(_req.query.tzOffset);
     const tzOffsetMin = Number.isFinite(tzRaw) ? tzRaw : 0;
     const from = range === "day" || range === "week" || range === "month" || range === "quarter" || range === "year" ? rangeStart(range, tzOffsetMin) : null;
-    const allEntries = (await prisma.crmEntry.findMany({
-      where: portalStatsWhere(null),
-      select: {
-        fronterName: true,
-        closerName: true,
-        customerNumber: true,
-        status: true,
-        buyerId: true,
-        pingId: true,
-        createdAt: true,
-        reportedAt: true,
-        agentId: true,
-      },
-    })).filter(isPortalStat);
-    const counted = withoutSheetDuplicates(allEntries);
-    const entries = counted.filter((entry) => inRange(entry, from));
-    const portalUsers = await prisma.user.findMany({
-      where: { role: { in: ["CLOSER", "AGENT"] } },
-      select: { id: true, name: true, email: true, active: true },
-    });
-    const roster = rosterForPortalUsers(entries, portalUsers, { includeEmpty: true });
-    let pending = 0;
-    let approved = 0;
-    let rejected = 0;
-    let sold = 0;
-    for (const entry of entries) {
-      if (isSalesBook(entry)) {
-        sold += 1;
-        approved += 1;
-        continue;
+    const payload = await cachedJson(`sales-stats:${range}:${tzOffsetMin}`, async () => {
+      const counted = await loadPortalEntries();
+      const entries = counted.filter((entry) => inRange(entry, from));
+      const portalUsers = await prisma.user.findMany({
+        where: { role: { in: ["CLOSER", "AGENT"] } },
+        select: { id: true, name: true, email: true, active: true },
+      });
+      const roster = rosterForPortalUsers(entries, portalUsers, { includeEmpty: true });
+      let pending = 0;
+      let approved = 0;
+      let rejected = 0;
+      let sold = 0;
+      for (const entry of entries) {
+        if (isSalesBook(entry)) {
+          sold += 1;
+          approved += 1;
+          continue;
+        }
+        if (entry.status === "PENDING") pending += 1;
+        else if (entry.status === "APPROVED") {
+          approved += 1;
+          sold += 1;
+        } else if (entry.status === "REJECTED") rejected += 1;
       }
-      if (entry.status === "PENDING") pending += 1;
-      else if (entry.status === "APPROVED") {
-        approved += 1;
-        sold += 1;
-      } else if (entry.status === "REJECTED") rejected += 1;
-    }
-    const submittedLeads = await prisma.lead.count({
-      where: from ? { createdAt: { gte: from } } : {},
+      const submittedLeads = await prisma.lead.count({
+        where: from ? { createdAt: { gte: from } } : {},
+      });
+      const leads = entries.length + submittedLeads;
+      return {
+        agents: roster.agents,
+        closers: roster.closers,
+        summary: {
+          leads,
+          sold,
+          conversion: leads > 0 ? Math.round((sold / leads) * 1000) / 10 : 0,
+          pending,
+          approved,
+          rejected,
+        },
+      };
     });
-    const leads = entries.length + submittedLeads;
-    res.json({
-      agents: roster.agents,
-      closers: roster.closers,
-      summary: {
-        leads,
-        sold,
-        conversion: leads > 0 ? Math.round((sold / leads) * 1000) / 10 : 0,
-        pending,
-        approved,
-        rejected,
-      },
-    });
+    res.json(payload);
   })
 );
 
@@ -599,28 +615,32 @@ crmRouter.get(
   "/no-pickup",
   asyncHandler(async (req, res) => {
     const seeAll = req.user!.role === "ADMIN" || req.user!.role === "MANAGER";
-    const entries = await prisma.crmEntry.findMany({
-      where: { AND: [noPickupHistoryWhere, ...(seeAll ? [] : [{ agentId: req.user!.id }])] },
-      orderBy: [{ reportedAt: "desc" }, { createdAt: "desc" }],
-      take: 500,
-      include: {
-        campaign: { select: { name: true } },
-        buyer: { select: { name: true } },
-      },
+    const cacheKey = seeAll ? "no-pickup:all" : `no-pickup:${req.user!.id}`;
+    const payload = await cachedJson(cacheKey, async () => {
+      const entries = await prisma.crmEntry.findMany({
+        where: { AND: [noPickupHistoryWhere, ...(seeAll ? [] : [{ agentId: req.user!.id }])] },
+        orderBy: [{ reportedAt: "desc" }, { createdAt: "desc" }],
+        take: 500,
+        include: {
+          campaign: { select: { name: true } },
+          buyer: { select: { name: true } },
+        },
+      });
+      return {
+        entries: entries.map((entry) => ({
+          id: entry.id,
+          phone: seeAll ? entry.customerNumber : maskCustomerNumber(entry.customerNumber),
+          campaign: entry.campaign?.name ?? "",
+          buyer: entry.buyer?.name ?? "",
+          reason: entry.comment,
+          agentName: entry.fronterName,
+          closerName: entry.closerName?.trim() || "",
+          date: entry.reportedAt ? dateLabel(entry.reportedAt) : entry.createdAt.toISOString().slice(0, 10),
+          createdAt: entry.createdAt.toISOString(),
+        })),
+      };
     });
-    res.json({
-      entries: entries.map((entry) => ({
-        id: entry.id,
-        phone: seeAll ? entry.customerNumber : maskCustomerNumber(entry.customerNumber),
-        campaign: entry.campaign?.name ?? "",
-        buyer: entry.buyer?.name ?? "",
-        reason: entry.comment,
-        agentName: entry.fronterName,
-        closerName: entry.closerName?.trim() || "",
-        date: entry.reportedAt ? dateLabel(entry.reportedAt) : entry.createdAt.toISOString().slice(0, 10),
-        createdAt: entry.createdAt.toISOString(),
-      })),
-    });
+    res.json(payload);
   })
 );
 
@@ -727,10 +747,8 @@ crmRouter.get(
   "/analytics",
   requireSalesAccess,
   asyncHandler(async (_req, res) => {
-    const entries = withoutSheetDuplicates((await prisma.crmEntry.findMany({
-      where: portalStatsWhere(null),
-      select: { createdAt: true, reportedAt: true, customerNumber: true, status: true, buyerId: true, pingId: true, agentId: true, closerName: true, fronterName: true },
-    })).filter(isPortalStat));
+    const payload = await cachedJson("crm-analytics", async () => {
+    const entries = await loadPortalEntries();
     const portalUsers = await prisma.user.findMany({
       where: { role: { in: ["CLOSER", "AGENT"] } },
       select: { id: true, name: true, email: true, active: true },
@@ -774,13 +792,15 @@ crmRouter.get(
       person.approvalRate = resolved > 0 ? Math.round((person.approved / resolved) * 100) : 0;
     }
 
-    res.json({
+    return {
       totals,
       agentPerformance: [...people.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)),
       agents: roster.agents,
       closers: roster.closers,
       dailyTrend: [...daysMap.values()],
+    };
     });
+    res.json(payload);
   })
 );
 
@@ -828,6 +848,8 @@ crmRouter.get(
       where.campaignId = { in: [campaignId, ...children.map((child) => child.id)] };
     }
 
+    const trendKey = `trends:${req.user!.id}:${campaignId || ""}:${did || ""}:${userId || ""}:${tzOffsetMin}`;
+    const cachedTrends = await cachedJson(trendKey, async () => {
     const [entries, campaignRows, closers, didRows] = await Promise.all([
       prisma.crmEntry.findMany({
         where,
@@ -899,7 +921,7 @@ crmRouter.get(
             .map((campaign) => ({ id: campaign.id, name: `${team.name} · ${campaign.name}` })),
         ])
       : campaignRows.map((campaign) => ({ id: campaign.id, name: campaign.name }));
-    res.json({
+    return {
       totals,
       daily: [...dayMap.entries()].map(([label, sales]) => ({ label: labelDay(label), sales })),
       weekly: [...weekMap.entries()].map(([label, sales]) => ({ label: label.slice(5), sales })),
@@ -907,6 +929,8 @@ crmRouter.get(
       campaigns: campaignOptions,
       closers,
       dids: didRows.map((row) => row.did).filter(Boolean).sort(),
+    };
     });
+    res.json(cachedTrends);
   })
 );

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { asyncHandler } from "../lib/http";
 import { requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
+import { cachedJson, clearResponseCache } from "../lib/responseCache";
 
 export const campaignsRouter = Router();
 
@@ -20,21 +21,22 @@ const writeSchema = z.object({
 campaignsRouter.get(
   "/",
   asyncHandler(async (req, res) => {
-    if (req.query.scope === "team") {
-      const campaigns = await prisma.campaign.findMany({
-        where: { team: true },
+    const scope = req.query.scope === "team" ? "team" : "all";
+    const campaigns = await cachedJson(`campaigns:${scope}`, async () => {
+      if (scope === "team") {
+        return prisma.campaign.findMany({
+          where: { team: true },
+          orderBy: { name: "asc" },
+          include: {
+            children: { select: { id: true, name: true }, orderBy: { name: "asc" } },
+            _count: { select: { members: true } },
+          },
+        });
+      }
+      return prisma.campaign.findMany({
         orderBy: { name: "asc" },
-        include: {
-          children: { select: { id: true, name: true }, orderBy: { name: "asc" } },
-          _count: { select: { members: true } },
-        },
+        include: { _count: { select: { configs: true } } },
       });
-      res.json({ campaigns });
-      return;
-    }
-    const campaigns = await prisma.campaign.findMany({
-      orderBy: { name: "asc" },
-      include: { _count: { select: { configs: true, leads: true } } },
     });
     res.json({ campaigns });
   })
@@ -46,6 +48,7 @@ campaignsRouter.post(
   asyncHandler(async (req, res) => {
     const data = writeSchema.parse(req.body);
     const campaign = await prisma.campaign.create({ data });
+    clearResponseCache();
     res.status(201).json({ campaign });
   })
 );
@@ -56,6 +59,7 @@ campaignsRouter.patch(
   asyncHandler(async (req, res) => {
     const data = writeSchema.partial().parse(req.body);
     const campaign = await prisma.campaign.update({ where: { id: req.params.id }, data });
+    clearResponseCache();
     res.json({ campaign });
   })
 );
@@ -65,6 +69,7 @@ campaignsRouter.delete(
   requireAdmin,
   asyncHandler(async (req, res) => {
     await prisma.campaign.delete({ where: { id: req.params.id } });
+    clearResponseCache();
     res.status(204).end();
   })
 );
@@ -105,6 +110,7 @@ campaignsRouter.put(
       update: { active },
       create: { campaignId: req.params.id, userId: req.params.userId, active },
     });
+    clearResponseCache();
     res.json({ member });
   })
 );

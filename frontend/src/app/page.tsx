@@ -29,6 +29,10 @@ import { CloserReportView } from "@/components/CloserReportView";
 import { ManagerCampaignsView } from "@/components/ManagerCampaignsView";
 import { PerformanceCharts } from "@/components/PerformanceCharts";
 import { BrandLogo } from "@/components/BrandLogo";
+import { TabPane } from "@/components/TabPane";
+import { apiRequest } from "@/lib/api";
+import { emptyFilters, prefetchDashboard } from "@/lib/dashboardData";
+import { putCache, takeCache } from "@/lib/tabCache";
 import { Loader2, ArrowRight } from "lucide-react";
 
 type AppView = { tab: string; leadId: string | null };
@@ -161,6 +165,63 @@ export default function HomePage() {
   const [loginError, setLoginError] = useState<string | null>(null);
 
   React.useEffect(() => {
+    if (!user?.role || !token) return;
+    const tz = String(new Date().getTimezoneOffset());
+    if (user.role === "ADMIN") prefetchDashboard(emptyFilters());
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      const jobs: Array<() => Promise<unknown>> = [];
+      const warmJob = (path: string, key: string, pick: (res: any) => unknown) => {
+        jobs.push(() => {
+          if (cancelled || takeCache(key) != null) return Promise.resolve();
+          return apiRequest(path).then((res) => putCache(key, pick(res))).catch(() => undefined);
+        });
+      };
+      if (user.role === "ADMIN") {
+        jobs.push(() => apiRequest(`/api/crm/sales-stats?range=all&tzOffset=${tz}`).then((res) => {
+          putCache("sales-agents:all", res.agents);
+          putCache("sales-closers:all", res.closers);
+        }).catch(() => undefined));
+        warmJob("/api/crm/analytics", "crm-analytics", (res) => res);
+        warmJob("/api/crm?page=1&limit=50", "crm-list:1:::all", (res) => ({
+          entries: res.entries,
+          total: res.pagination?.total ?? res.entries.length,
+        }));
+        warmJob("/api/crm/no-pickup", "no-pickups", (res) => res.entries);
+        warmJob("/api/buyers", "buyers", (res) => res.buyers);
+        warmJob("/api/campaigns", "campaigns", (res) => res.campaigns);
+        warmJob("/api/users", "users", (res) => res.users);
+        warmJob("/api/leads?page=1&limit=25", `leads:${user.id}:1:`, (res) => ({
+          leads: res.leads,
+          totalPages: res.pagination?.totalPages || 1,
+        }));
+      } else if (user.role === "MANAGER") {
+        warmJob(`/api/crm/trends?tzOffset=${tz}`, "trends:all::::", (res) => res);
+        jobs.push(() => apiRequest(`/api/crm/sales-stats?range=all&tzOffset=${tz}`).then((res) => {
+          putCache("sales-agents:all", res.agents);
+          putCache("sales-closers:all", res.closers);
+        }).catch(() => undefined));
+        warmJob("/api/crm?page=1&limit=50", "crm-list:1:::all", (res) => ({
+          entries: res.entries,
+          total: res.pagination?.total ?? res.entries.length,
+        }));
+        warmJob("/api/leads?page=1&limit=25", `leads:${user.id}:1:`, (res) => ({
+          leads: res.leads,
+          totalPages: res.pagination?.totalPages || 1,
+        }));
+      } else {
+        warmJob(`/api/crm/my-sales?range=day&tzOffset=${tz}`, "my-sales:day", (res) => res);
+        warmJob("/api/analytics/me", "my-performance", (res) => res.performance);
+      }
+      void jobs.reduce<Promise<void>>((chain, job) => chain.then(() => job()).then(() => undefined), Promise.resolve());
+    }, 700);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [user?.role, user?.id, token]);
+
+  React.useEffect(() => {
     if (!user?.role) return;
     const previousRole = roleRef.current;
     roleRef.current = user.role;
@@ -282,61 +343,117 @@ export default function HomePage() {
       {/* Main Content Area */}
       <main className="flex-1 min-w-0 overflow-y-auto min-h-screen pb-20 bg-[#f5f6f8]">
         <div>
-          {/* Admin Views */}
-          {isAdmin && currentTab === "dashboard" && (
-            <DashboardView
-              onOpenLead={openRoutingLead}
-              onNavigate={goToTab}
-            />
+          {isAdmin && (
+            <TabPane tab="dashboard" current={currentTab}>
+              <DashboardView onOpenLead={openRoutingLead} onNavigate={goToTab} />
+            </TabPane>
           )}
-          {isAdmin && currentTab === "analytics" && <AnalyticsView />}
-          {isAdmin && currentTab === "campaigns" && <CampaignsView />}
-          {isAdmin && currentTab === "buyers" && <BuyersView />}
-          {isAdmin && currentTab === "leads" && (
-            <LeadsView
-              title="Leads"
-              onSelectLead={openRoutingLead}
-              onNewLeadClick={() => goToTab("submit-lead")}
-            />
+          {isAdmin && (
+            <TabPane tab="analytics" current={currentTab}>
+              <AnalyticsView />
+            </TabPane>
           )}
-          {isManager && currentTab === "leads" && (
-            <LeadsView
-              title="Leads"
-              onSelectLead={openRoutingLead}
-              onNewLeadClick={() => goToTab("submit-lead")}
-            />
+          {isAdmin && (
+            <TabPane tab="campaigns" current={currentTab}>
+              <CampaignsView />
+            </TabPane>
           )}
-          {isAdmin && currentTab === "bids" && <TransactionsView />}
-          {isAdmin && currentTab === "providers" && <ProvidersView />}
-          {isAdmin && currentTab === "rejections" && <RejectionsView />}
-          {isAdmin && currentTab === "reports" && (
-            <ReportsView onOpenLead={openRoutingLead} />
+          {isAdmin && (
+            <TabPane tab="buyers" current={currentTab}>
+              <BuyersView />
+            </TabPane>
           )}
-          {isAdmin && currentTab === "crm" && (
-            <CrmListView
-              title="CRM"
-              onNewSubmissionClick={() => goToTab("submit-crm")}
-            />
+          {isAdmin && (
+            <TabPane tab="leads" current={currentTab}>
+              <LeadsView title="Leads" onSelectLead={openRoutingLead} onNewLeadClick={() => goToTab("submit-lead")} />
+            </TabPane>
           )}
-          {isAdmin && currentTab === "sales-stats" && <SalesStatsView />}
-          {isAdmin && currentTab === "no-pickups" && <NoPickupListView />}
-          {isAdmin && currentTab === "crm-analytics" && <CrmAnalyticsView />}
-          {isAdmin && currentTab === "settings" && <UsersView />}
+          {isManager && (
+            <TabPane tab="leads" current={currentTab}>
+              <LeadsView title="Leads" onSelectLead={openRoutingLead} onNewLeadClick={() => goToTab("submit-lead")} />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="bids" current={currentTab}>
+              <TransactionsView />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="providers" current={currentTab}>
+              <ProvidersView />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="rejections" current={currentTab}>
+              <RejectionsView />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="reports" current={currentTab}>
+              <ReportsView onOpenLead={openRoutingLead} />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="crm" current={currentTab}>
+              <CrmListView title="CRM" onNewSubmissionClick={() => goToTab("submit-crm")} />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="sales-stats" current={currentTab}>
+              <SalesStatsView />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="no-pickups" current={currentTab}>
+              <NoPickupListView />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="crm-analytics" current={currentTab}>
+              <CrmAnalyticsView />
+            </TabPane>
+          )}
+          {isAdmin && (
+            <TabPane tab="settings" current={currentTab}>
+              <UsersView />
+            </TabPane>
+          )}
 
-          {isManager && currentTab === "sales" && <CrmListView title="Sales" />}
-          {isManager && (currentTab === "fronters" || currentTab === "sales-stats") && <SalesStatsView section="agents" />}
-          {isManager && currentTab === "closer-stats" && <SalesStatsView section="closers" />}
-          {isManager && currentTab === "performance" && (
-            <PerformanceCharts
-              showFilters
-              title="Campaign performance"
-              subtitle="Filter by campaign, closer, or DID. Each chart is daily, weekly, or monthly sales."
-            />
+          {isManager && (
+            <TabPane tab="sales" current={currentTab}>
+              <CrmListView title="Sales" />
+            </TabPane>
           )}
-          {isManager && currentTab === "campaigns" && <ManagerCampaignsView />}
-          {isManager && currentTab === "closers" && <ClosersView />}
+          {isManager && (
+            <TabPane tab="fronters" current={currentTab === "sales-stats" ? "fronters" : currentTab}>
+              <SalesStatsView section="agents" />
+            </TabPane>
+          )}
+          {isManager && (
+            <TabPane tab="closer-stats" current={currentTab}>
+              <SalesStatsView section="closers" />
+            </TabPane>
+          )}
+          {isManager && (
+            <TabPane tab="performance" current={currentTab}>
+              <PerformanceCharts
+                showFilters
+                title="Campaign performance"
+                subtitle="Filter by campaign, closer, or DID. Each chart is daily, weekly, or monthly sales."
+              />
+            </TabPane>
+          )}
+          {isManager && (
+            <TabPane tab="campaigns" current={currentTab}>
+              <ManagerCampaignsView />
+            </TabPane>
+          )}
+          {isManager && (
+            <TabPane tab="closers" current={currentTab}>
+              <ClosersView />
+            </TabPane>
+          )}
 
-          {/* Agent Views */}
           {currentTab === "aca" && <AcaFormView />}
           {currentTab === "submit-lead" && (
             <SubmitLeadView
@@ -345,13 +462,13 @@ export default function HomePage() {
               }}
             />
           )}
-          {currentTab === "my-leads" && (
+          <TabPane tab="my-leads" current={currentTab}>
             <LeadsView
               title="My Leads"
               onSelectLead={openRoutingLead}
               onNewLeadClick={() => goToTab("submit-lead")}
             />
-          )}
+          </TabPane>
           {currentTab === "submit-crm" && (
             <CrmFormView
               onSuccess={() => {
@@ -359,15 +476,20 @@ export default function HomePage() {
               }}
             />
           )}
-          {currentTab === "my-crm" && (
-            <CrmListView
-              title="My CRM Submissions"
-              onNewSubmissionClick={() => goToTab("submit-crm")}
-            />
+          <TabPane tab="my-crm" current={currentTab}>
+            <CrmListView title="My CRM Submissions" onNewSubmissionClick={() => goToTab("submit-crm")} />
+          </TabPane>
+          {!isAdmin && !isManager && (
+            <TabPane tab="my-sales" current={currentTab}>
+              <CloserReportView />
+            </TabPane>
           )}
-          {!isAdmin && !isManager && currentTab === "my-sales" && <CloserReportView />}
           {!isAdmin && !isManager && currentTab === "submit-no-pickup" && <NoPickupFormView />}
-          {!isAdmin && !isManager && currentTab === "my-performance" && <AgentPerformanceView />}
+          {!isAdmin && !isManager && (
+            <TabPane tab="my-performance" current={currentTab}>
+              <AgentPerformanceView />
+            </TabPane>
+          )}
           {!isAdmin && !isManager && currentTab === "account" && <AccountView />}
         </div>
       </main>

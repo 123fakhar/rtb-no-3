@@ -74,6 +74,7 @@ app.use(errorMiddleware);
 
 const server = app.listen(config.port, "0.0.0.0", () => {
   console.log(`🚀 RTB Portal API listening on http://0.0.0.0:${config.port}`);
+  void import("./lib/portalCache").then(({ loadPortalEntries }) => loadPortalEntries()).catch(() => undefined);
 });
 
 process.on("SIGTERM", async () => {
