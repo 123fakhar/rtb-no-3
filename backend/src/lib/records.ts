@@ -48,6 +48,44 @@ export function isSalesBook(entry: { pingId?: string | null; buyerId?: string | 
   return entry.pingId == null && entry.buyerId == null && entry.status === "APPROVED";
 }
 
+function salePhone(value: string | null | undefined) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) return digits.slice(1);
+  return digits;
+}
+
+type SaleStamp = {
+  customerNumber?: string | null;
+  createdAt: Date;
+  status: string;
+  pingId?: string | null;
+  buyerId?: string | null;
+};
+
+/**
+ * The sales workbook is the sale of record. A CRM approval for the same phone
+ * within a day is that same sale, so it stays approved in CRM without being counted twice.
+ */
+export function withoutSheetDuplicates<T extends SaleStamp>(entries: T[]): T[] {
+  const bookTimes = new Map<string, number[]>();
+  for (const entry of entries) {
+    if (!isSalesBook(entry)) continue;
+    const phone = salePhone(entry.customerNumber);
+    if (!phone) continue;
+    const list = bookTimes.get(phone) || [];
+    list.push(entry.createdAt.getTime());
+    bookTimes.set(phone, list);
+  }
+  const day = 24 * 60 * 60 * 1000;
+  return entries.filter((entry) => {
+    if (isSalesBook(entry) || entry.status !== "APPROVED") return true;
+    const times = bookTimes.get(salePhone(entry.customerNumber));
+    if (!times) return true;
+    const when = entry.createdAt.getTime();
+    return !times.some((time) => Math.abs(time - when) <= day);
+  });
+}
+
 export function personKey(value: string | null | undefined) {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }

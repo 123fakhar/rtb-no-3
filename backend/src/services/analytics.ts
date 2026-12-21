@@ -1,5 +1,5 @@
 import { prisma } from "../lib/prisma";
-import { crmReviewWhere, isPortalStat, portalStatsWhere, recordBelongsTo } from "../lib/records";
+import { crmReviewWhere, isPortalStat, portalStatsWhere, recordBelongsTo, withoutSheetDuplicates } from "../lib/records";
 
 export interface DashboardQuery {
   from: Date;
@@ -524,12 +524,12 @@ export async function performanceForUser(userId: string) {
   const [entries, submittedLeads, revenueAgg] = await Promise.all([
     prisma.crmEntry.findMany({
       where: portalStatsWhere(null),
-      select: { agentId: true, closerName: true, fronterName: true, status: true, pingId: true, buyerId: true },
+      select: { agentId: true, closerName: true, fronterName: true, customerNumber: true, createdAt: true, status: true, pingId: true, buyerId: true },
     }),
     prisma.lead.count({ where: { agentId: userId } }),
     prisma.lead.aggregate({ where: { agentId: userId }, _sum: { revenue: true } }),
   ]);
-  const mine = entries.filter((entry) => isPortalStat(entry) && recordBelongsTo(entry, user));
+  const mine = withoutSheetDuplicates(entries.filter((entry) => isPortalStat(entry) && recordBelongsTo(entry, user)));
   const crm = { PENDING: 0, APPROVED: 0, REJECTED: 0 };
   let sold = 0;
   for (const entry of mine) {

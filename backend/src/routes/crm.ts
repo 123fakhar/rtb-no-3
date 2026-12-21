@@ -5,7 +5,7 @@ import { prisma } from "../lib/prisma";
 import { asyncHandler, HttpError } from "../lib/http";
 import { isCloserRole, requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
 import { periodStart, shiftParts } from "../lib/pkt";
-import { entryWhen, isPortalStat, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers } from "../lib/records";
+import { entryWhen, isPortalStat, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers, withoutSheetDuplicates } from "../lib/records";
 import { phoneKey, syncLeadSale } from "../services/sale";
 import { workbookFile } from "../services/excel";
 
@@ -319,6 +319,7 @@ crmRouter.get(
       select: {
         fronterName: true,
         closerName: true,
+        customerNumber: true,
         status: true,
         buyerId: true,
         pingId: true,
@@ -327,10 +328,11 @@ crmRouter.get(
         agentId: true,
       },
     })).filter(isPortalStat);
-    const entries = from ? allEntries.filter((entry) => {
+    const counted = withoutSheetDuplicates(allEntries);
+    const entries = from ? counted.filter((entry) => {
       const when = entryWhen(entry);
       return when != null && when >= from;
-    }) : allEntries;
+    }) : counted;
     const portalUsers = await prisma.user.findMany({
       where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
       select: { id: true, name: true, email: true },
@@ -384,7 +386,7 @@ crmRouter.get(
   requireSalesAccess,
   asyncHandler(async (req, res) => {
     const { range, from } = exportRange(req);
-    const entries = await prisma.crmEntry.findMany({
+    const entries = withoutSheetDuplicates(await prisma.crmEntry.findMany({
       where: { AND: [recordedSaleWhere, ...(from ? [{ createdAt: { gte: from } }] : [])] },
       orderBy: { createdAt: "desc" },
       include: {
@@ -392,7 +394,7 @@ crmRouter.get(
         buyer: { select: { name: true } },
         agent: { select: { name: true, email: true } },
       },
-    });
+    }));
 
     const rows = entries.map((entry) => [
       entry.createdAt.toISOString(),
@@ -587,7 +589,7 @@ crmRouter.get(
         { fronterName: { equals: me?.name || "__none__", mode: "insensitive" } },
       ],
     };
-    const entries = await prisma.crmEntry.findMany({
+    const loaded = await prisma.crmEntry.findMany({
       where: {
         AND: [
           mine,
@@ -605,6 +607,7 @@ crmRouter.get(
         buyer: { select: { name: true } },
       },
     });
+    const entries = withoutSheetDuplicates(loaded);
     const counts = { pending: 0, approved: 0, rejected: 0, total: entries.length };
     for (const entry of entries) {
       if (isSalesBook(entry)) counts.approved += 1;
@@ -633,10 +636,10 @@ crmRouter.get(
   "/analytics",
   requireSalesAccess,
   asyncHandler(async (_req, res) => {
-    const entries = (await prisma.crmEntry.findMany({
+    const entries = withoutSheetDuplicates((await prisma.crmEntry.findMany({
       where: portalStatsWhere(null),
-      select: { createdAt: true, reportedAt: true, status: true, buyerId: true, pingId: true, agentId: true, closerName: true, fronterName: true },
-    })).filter(isPortalStat);
+      select: { createdAt: true, reportedAt: true, customerNumber: true, status: true, buyerId: true, pingId: true, agentId: true, closerName: true, fronterName: true },
+    })).filter(isPortalStat));
     const portalUsers = await prisma.user.findMany({
       where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
       select: { id: true, name: true, email: true },
@@ -735,8 +738,8 @@ crmRouter.get(
     const [entries, campaignRows, closers, didRows] = await Promise.all([
       prisma.crmEntry.findMany({
         where,
-        select: { createdAt: true, status: true },
-      }),
+        select: { createdAt: true, status: true, customerNumber: true, pingId: true, buyerId: true },
+      }).then((rows) => withoutSheetDuplicates(rows)),
       prisma.campaign.findMany({ select: { id: true, name: true, team: true, parentId: true }, orderBy: { name: "asc" } }),
       isCloserRole(req.user!.role)
         ? Promise.resolve([])
