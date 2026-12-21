@@ -7,13 +7,14 @@ export interface ShiftParts {
   weekday: number;
 }
 
-/** Business day starts at 6:00 PM Pakistan time and runs until 6:00 PM the next day. */
+/** Shift starts at 6:30 PM Pakistan time and runs until 6:30 PM the next day. */
 export function shiftParts(date: Date): ShiftParts {
   const pkt = new Date(date.getTime() + PKT_OFFSET_MS);
   let year = pkt.getUTCFullYear();
   let month = pkt.getUTCMonth();
   let day = pkt.getUTCDate();
-  if (pkt.getUTCHours() < 18) {
+  const minutes = pkt.getUTCHours() * 60 + pkt.getUTCMinutes();
+  if (minutes < 18 * 60 + 30) {
     const previous = new Date(Date.UTC(year, month, day - 1));
     year = previous.getUTCFullYear();
     month = previous.getUTCMonth();
@@ -33,9 +34,9 @@ export function shiftKey(parts: ShiftParts) {
   return `${parts.year}-${month}-${day}`;
 }
 
-/** 6:00 PM Pakistan time on the shift's evening, as a UTC instant. */
+/** 6:30 PM Pakistan time on the shift's evening, as a UTC instant. */
 export function shiftStartInstant(parts: Pick<ShiftParts, "year" | "month" | "day">) {
-  return new Date(Date.UTC(parts.year, parts.month, parts.day, 13, 0, 0));
+  return new Date(Date.UTC(parts.year, parts.month, parts.day, 13, 30, 0));
 }
 
 export type PeriodRange = "day" | "week" | "month" | "quarter" | "year";

@@ -69,7 +69,7 @@ export function CloserReportView() {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-900">My Sales</h1>
-          <p className="text-xs text-slate-500 mt-1">Your sales for the selected period. A day runs from 6:00 PM to 6:00 PM Pakistan time.</p>
+          <p className="text-xs text-slate-500 mt-1">Your sales for the selected period. The shift runs from 6:30 PM to 5:00 AM Pakistan time.</p>
         </div>
         <div className="flex gap-2">
           {(Object.keys(labels) as Range[]).map((item) => (

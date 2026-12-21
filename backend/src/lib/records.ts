@@ -129,7 +129,7 @@ export function entryWhen(entry: { pingId?: string | null; createdAt: Date; repo
   return entry.pingId === "sheet-import" ? entry.reportedAt ?? null : entry.createdAt;
 }
 
-/** The business day that started 14 Pakistan days ago, at 6:00 PM. */
+/** The business day that started 14 Pakistan days ago, at 6:30 PM. */
 export function twoWeekStart(now = new Date()) {
   return new Date(periodStart("day", now).getTime() - 14 * 24 * 60 * 60 * 1000);
 }

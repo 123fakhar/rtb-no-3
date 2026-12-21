@@ -152,7 +152,21 @@ function bounds(filters: DashFilters) {
     };
   }
   const from = new Date(now);
-  if (filters.preset === "today") from.setHours(0, 0, 0, 0);
+  if (filters.preset === "today") {
+    const pkt = new Date(now.getTime() + 5 * 60 * 60 * 1000);
+    let year = pkt.getUTCFullYear();
+    let month = pkt.getUTCMonth();
+    let day = pkt.getUTCDate();
+    const minutes = pkt.getUTCHours() * 60 + pkt.getUTCMinutes();
+    if (minutes < 18 * 60 + 30) {
+      const previous = new Date(Date.UTC(year, month, day - 1));
+      year = previous.getUTCFullYear();
+      month = previous.getUTCMonth();
+      day = previous.getUTCDate();
+    }
+    const fromShift = new Date(Date.UTC(year, month, day, 13, 30, 0));
+    return { from: fromShift, to: new Date(fromShift.getTime() + 24 * 60 * 60 * 1000) };
+  }
   else if (filters.preset === "7d") {
     from.setDate(from.getDate() - 6);
     from.setHours(0, 0, 0, 0);
