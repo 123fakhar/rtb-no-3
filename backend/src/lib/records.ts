@@ -43,8 +43,20 @@ export function isPortalStat(entry: { pingId?: string | null; status: string }) 
   return entry.status === "REJECTED";
 }
 
-export function isNoPickup(entry: { pingId?: string | null; status: string }) {
+export function isNoPickup(entry: { pingId?: string | null; status: string; kind?: string | null }) {
+  if (entry.kind === "NO_PICKUP") return true;
   return entry.pingId === "sheet-import" && entry.status === "REJECTED";
+}
+
+/** Closer no-pickup forms and the no-pickup workbook. */
+export const noPickupHistoryWhere: Prisma.CrmEntryWhereInput = {
+  OR: [{ kind: "NO_PICKUP" }, noPickupWhere],
+};
+
+export function isEditableCrmForm(entry: { kind?: string | null; pingId?: string | null; buyerId?: string | null; status: string }) {
+  if (entry.kind === "NO_PICKUP") return false;
+  if (entry.pingId === "sheet-import") return false;
+  return !isSalesBook(entry);
 }
 
 export function isSalesBook(entry: { pingId?: string | null; buyerId?: string | null; status: string }) {

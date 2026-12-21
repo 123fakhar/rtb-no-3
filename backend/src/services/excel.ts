@@ -1,6 +1,8 @@
 import ExcelJS from "exceljs";
 
-export async function workbookFile(filename: string, headers: string[], rows: (string | number)[][]) {
+export const workbookMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+export async function workbookBuffer(headers: string[], rows: (string | number)[][]) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Report");
   sheet.addRow(headers);
@@ -9,10 +11,14 @@ export async function workbookFile(filename: string, headers: string[], rows: (s
   sheet.columns.forEach((column) => {
     column.width = 22;
   });
-  const buffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+export async function workbookFile(filename: string, headers: string[], rows: (string | number)[][]) {
+  const buffer = await workbookBuffer(headers, rows);
   return {
     filename,
-    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    base64: Buffer.from(buffer).toString("base64"),
+    mime: workbookMime,
+    base64: buffer.toString("base64"),
   };
 }

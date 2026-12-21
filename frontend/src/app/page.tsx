@@ -60,7 +60,7 @@ function tabAllowed(tab: string, role: string | undefined) {
       "settings",
     ].includes(tab);
   }
-  if (role === "MANAGER") return ["leads", "sales", "sales-stats", "performance", "campaigns", "closers"].includes(tab);
+  if (role === "MANAGER") return ["leads", "sales", "fronters", "closer-stats", "sales-stats", "performance", "campaigns", "closers"].includes(tab);
   return ["my-performance", "my-sales", "submit-no-pickup"].includes(tab);
 }
 
@@ -324,7 +324,8 @@ export default function HomePage() {
           {isAdmin && currentTab === "settings" && <UsersView />}
 
           {isManager && currentTab === "sales" && <CrmListView title="Sales" />}
-          {isManager && currentTab === "sales-stats" && <SalesStatsView />}
+          {isManager && (currentTab === "fronters" || currentTab === "sales-stats") && <SalesStatsView section="agents" />}
+          {isManager && currentTab === "closer-stats" && <SalesStatsView section="closers" />}
           {isManager && currentTab === "performance" && (
             <PerformanceCharts
               showFilters

@@ -79,7 +79,8 @@ export function Sidebar({ currentTab, onTabChange }: SidebarProps) {
     { id: "leads", label: "Leads", icon: Send },
     { id: "aca", label: "ACA", icon: Phone },
     { id: "sales", label: "Sales", icon: ClipboardList },
-    { id: "sales-stats", label: "Sales Stats", icon: PieChart },
+    { id: "fronters", label: "Fronters", icon: PieChart },
+    { id: "closer-stats", label: "Closer Stats", icon: PieChart },
     { id: "campaigns", label: "Campaigns", icon: Target },
     { id: "closers", label: "Closers", icon: Users },
   ];

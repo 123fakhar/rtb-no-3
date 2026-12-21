@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { apiRequest, downloadBase64 } from "@/lib/api";
+import { apiRequest, downloadApiFile } from "@/lib/api";
 import { putCache, takeCache } from "@/lib/tabCache";
 import { useLiveRefresh } from "@/lib/liveRefresh";
 import { useAuth } from "@/context/AuthContext";
@@ -38,9 +38,12 @@ const rangeLabel: Record<Range, string> = {
 
 const downloadRanges: Range[] = ["day", "week", "month", "quarter", "year", "all"];
 
-export function SalesStatsView() {
+export function SalesStatsView({ section = "all" }: { section?: "all" | "agents" | "closers" }) {
   const { isAdmin, isManager } = useAuth();
   const canDownload = isAdmin || isManager;
+  const showAgents = section !== "closers";
+  const showClosers = section !== "agents";
+  const title = section === "agents" ? "Fronters" : section === "closers" ? "Closer sales" : "Sales";
   const [range, setRange] = useState<Range>("all");
   const [agents, setAgents] = useState<SalesRow[]>(() => takeCache<SalesRow[]>("sales-agents:all") ?? []);
   const [closers, setClosers] = useState<SalesRow[]>(() => takeCache<SalesRow[]>("sales-closers:all") ?? []);
@@ -87,12 +90,14 @@ export function SalesStatsView() {
     setDownloading(`${kind}:${downloadRange}`);
     try {
       const path = kind === "sales" ? "/api/crm/export" : "/api/crm/no-pickup/export";
-      const res = await apiRequest<{ filename: string; base64: string; mime: string }>(
-        `${path}?range=${downloadRange}&tzOffset=${new Date().getTimezoneOffset()}`
+      const fallback = kind === "sales" ? `sales-${downloadRange}.xlsx` : `no-pickup-${downloadRange}.xlsx`;
+      await downloadApiFile(
+        `${path}?range=${downloadRange}&tzOffset=${new Date().getTimezoneOffset()}`,
+        fallback
       );
-      downloadBase64(res.filename, res.base64, res.mime);
+      setError(null);
     } catch (err: any) {
-      alert(err.message || "Download failed");
+      setError(err.message || "Download failed");
     } finally {
       setDownloading(null);
     }
@@ -116,7 +121,7 @@ export function SalesStatsView() {
     <div className="p-6 md:p-10 max-w-7xl mx-auto space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-900">Sales</h1>
+          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-900">{title}</h1>
           <p className="text-xs text-slate-500 mt-1">
             Accepted sheet rows are CRM approved. No-pickup rows are CRM rejected. Leads also include every lead a closer submits. Days run from 6:00 PM to 6:00 PM Pakistan time.
           </p>
@@ -131,25 +136,35 @@ export function SalesStatsView() {
               {rangeLabel[item]}
             </button>
           ))}
-          {canDownload && downloadRanges.map((item) => (
-            <button
-              key={`sales-${item}`}
-              onClick={() => download("sales", item)}
-              disabled={downloading !== null}
-              className="px-3 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold disabled:opacity-50"
-            >
-              {downloading === `sales:${item}` ? "Downloading..." : `Sales ${rangeLabel[item]}`}
-            </button>
-          ))}
-          {canDownload && (
-            <button onClick={() => download("no-pickup")} disabled={downloading !== null} className="px-3 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold disabled:opacity-50">
-              {downloading === `no-pickup:${range}` ? "Downloading..." : "Download no pickups"}
-            </button>
-          )}
         </div>
       </div>
+      {canDownload && (
+        <section className="kukie-card-static p-5 space-y-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-900">Download sales</h2>
+            <p className="text-xs text-slate-500 mt-1">Each file is built from the latest saved sales for that period.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {downloadRanges.map((item) => (
+              <button
+                key={`sales-${item}`}
+                onClick={() => download("sales", item)}
+                disabled={downloading !== null}
+                className="px-3 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {downloading === `sales:${item}` ? "Downloading..." : `Download ${rangeLabel[item]}`}
+              </button>
+            ))}
+            <button onClick={() => download("no-pickup", "all")} disabled={downloading !== null} className="px-3 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold disabled:opacity-50">
+              {downloading === "no-pickup:all" ? "Downloading..." : "Download no pickups"}
+            </button>
+          </div>
+        </section>
+      )}
       <label className="block">
-        <span className="text-xs font-bold text-slate-500">Search an agent or closer</span>
+        <span className="text-xs font-bold text-slate-500">
+          {section === "agents" ? "Search a fronter" : section === "closers" ? "Search a closer" : "Search an agent or closer"}
+        </span>
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -175,8 +190,12 @@ export function SalesStatsView() {
           ))}
         </div>
       )}
-      <StatsTable title="Agents" hint="Fronters named on these sales. Closers are listed separately." rows={visibleAgents} empty={needle ? "No agent matches that search." : "No sales yet."} />
-      <StatsTable title="Closers" hint="Closers with an RTB login who closed these sales." rows={visibleClosers} showEmail empty={needle ? "No closer matches that search." : "No sales yet."} />
+      {showAgents && (
+        <StatsTable title="Agents" hint="Fronters named on these sales. Closers are listed separately." rows={visibleAgents} empty={needle ? "No agent matches that search." : "No sales yet."} />
+      )}
+      {showClosers && (
+        <StatsTable title="Closers" hint="Closers with an RTB login who closed these sales." rows={visibleClosers} showEmail empty={needle ? "No closer matches that search." : "No sales yet."} />
+      )}
     </div>
   );
 }

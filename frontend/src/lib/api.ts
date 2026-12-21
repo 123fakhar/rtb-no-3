@@ -50,7 +50,9 @@ export function downloadBase64(filename: string, base64: string, mime: string) {
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
+  document.body.appendChild(link);
   link.click();
+  link.remove();
   URL.revokeObjectURL(url);
 }
 
@@ -81,8 +83,34 @@ export async function apiRequest<T = any>(
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
-    throw new ApiError(res.status, data.error || res.statusText || "Request failed", data.details);
+    const detail = Array.isArray(data.details) ? data.details[0]?.message : "";
+    throw new ApiError(res.status, detail || data.error || res.statusText || "Request failed", data.details);
   }
 
   return data as T;
+}
+
+export async function downloadApiFile(path: string, fallbackName: string) {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const detail = Array.isArray(data.details) ? data.details[0]?.message : "";
+    throw new ApiError(res.status, detail || data.error || res.statusText || "Download failed", data.details);
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const matched = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = matched?.[1] || fallbackName;
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
 }

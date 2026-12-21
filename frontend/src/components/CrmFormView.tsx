@@ -11,7 +11,7 @@ interface CrmFormViewProps {
   onSuccess?: () => void;
 }
 
-export function CrmFormView({ onSuccess }: CrmFormViewProps) {
+export function CrmFormView(_props: CrmFormViewProps) {
   const { user } = useAuth();
   const [fronterName, setFronterName] = useState("");
   const [closerName, setCloserName] = useState(user?.name || "");
@@ -32,26 +32,32 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const loadOptions = () => {
+    setOptionsError(null);
+    Promise.all([
+      apiRequest<{ campaigns: any[] }>("/api/campaigns"),
+      apiRequest<{ buyers: { id: string; name: string; status?: string }[] }>("/api/buyers"),
+    ])
+      .then(([campaignRes, buyerRes]) => {
+        const active = campaignRes.campaigns.filter((campaign) => campaign.active !== false);
+        const list = active.length ? active : campaignRes.campaigns;
+        const activeBuyers = buyerRes.buyers.filter((buyer) => buyer.status !== "INACTIVE");
+        setCampaigns(list);
+        setCampaignId((current) => current || list[0]?.id || "");
+        setBuyers(activeBuyers.map((buyer) => ({ id: buyer.id, name: buyer.name })));
+        if (!list.length || !activeBuyers.length) {
+          setOptionsError("Campaigns or buyers could not be loaded. Try again.");
+        }
+      })
+      .catch(() => setOptionsError("Campaigns or buyers could not be loaded. Try again."));
+  };
+
   useEffect(() => {
     if (!closerNameEdited && user?.name) setCloserName(user.name);
   }, [user?.name, closerNameEdited]);
 
   useEffect(() => {
-    Promise.all([
-      apiRequest<{ campaigns: any[] }>("/api/campaigns"),
-      apiRequest<{ buyers: { id: string; name: string }[] }>("/api/buyers"),
-    ])
-      .then(([campaignRes, buyerRes]) => {
-        const active = campaignRes.campaigns.filter((campaign) => campaign.active !== false);
-        const list = active.length ? active : campaignRes.campaigns;
-        setCampaigns(list);
-        if (list.length > 0) setCampaignId(list[0].id);
-        setBuyers(buyerRes.buyers.map((buyer) => ({ id: buyer.id, name: buyer.name })));
-        if (!list.length || !buyerRes.buyers.length) {
-          setOptionsError("Campaigns or buyers could not be loaded. Refresh and try again.");
-        }
-      })
-      .catch(() => setOptionsError("Campaigns or buyers could not be loaded. Refresh and try again."));
+    loadOptions();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -70,8 +76,10 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
       setError("Customer Name is required");
       return;
     }
-    if (!customerNumber.trim()) {
-      setError("Customer Number is required");
+    const phoneDigits = customerNumber.replace(/\D/g, "");
+    const normalizedPhone = phoneDigits.length === 11 && phoneDigits.startsWith("1") ? phoneDigits.slice(1) : phoneDigits;
+    if (normalizedPhone.length < 10) {
+      setError("Enter the full customer phone number");
       return;
     }
     if (!customerZip.trim()) {
@@ -91,7 +99,7 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
           fronterName: fronterName.trim(),
           closerName: closerName.trim(),
           customerName: customerName.trim(),
-          customerNumber: customerNumber.trim(),
+          customerNumber: normalizedPhone,
           customerZip: customerZip.trim(),
           customerEmail: customerEmail.trim(),
           did: did.trim(),
@@ -104,31 +112,22 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
       clearDashboardCache();
 
       setSubmitted(true);
-      setTimeout(() => {
-        if (onSuccess) onSuccess();
-      }, 1500);
+      setFronterName("");
+      setCustomerName("");
+      setCustomerNumber("");
+      setCustomerZip("");
+      setCustomerEmail("");
+      setDid("");
+      setBuyerId("");
+      setComment("");
+      setCloserNameEdited(false);
+      setCloserName(user?.name || "");
+      setLoading(false);
     } catch (err: any) {
       setError(err.message || "Failed to submit CRM entry");
       setLoading(false);
     }
   };
-
-  if (submitted) {
-    return (
-      <div className="max-w-2xl mx-auto p-12 text-center animate-in fade-in duration-200">
-        <div className="w-16 h-16 rounded-3xl bg-emerald-50 text-emerald-600 border border-emerald-200/60 flex items-center justify-center mx-auto mb-4 shadow-sm">
-          <CheckCircle2 className="w-10 h-10" />
-        </div>
-        <h2 className="text-2xl font-bold text-slate-900">
-          Submission Received
-        </h2>
-        <p className="text-sm text-slate-500 mt-2">
-          Your CRM entry has been submitted and is currently marked as{" "}
-          <span className="font-bold text-amber-600">Pending</span> awaiting admin review.
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div className="max-w-4xl mx-auto p-6 md:p-10 space-y-8 animate-in fade-in duration-200">
@@ -150,9 +149,16 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
       </div>
 
       <div className="kukie-card p-8 md:p-10 max-w-2xl border border-white/90">
+        {submitted && (
+          <div className="mb-6 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>Sale saved as pending. You can submit the next CRM form now.</span>
+          </div>
+        )}
         {optionsError && (
-          <div className="mb-6 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
-            {optionsError}
+          <div className="mb-6 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center justify-between gap-3">
+            <span>{optionsError}</span>
+            <button type="button" onClick={loadOptions} className="underline">Try again</button>
           </div>
         )}
         {error && (
@@ -223,7 +229,7 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
                 className="w-full px-4 py-2.5 bg-slate-50/60 border border-slate-200/90 rounded-2xl text-xs font-mono font-medium focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all placeholder:text-slate-400"
               />
               <span className="text-[11px] text-slate-400 mt-1 block">
-                First 3 digits are automatically masked for agent accounts.
+                Enter the full customer number. Managers and admins can correct the form after you submit.
               </span>
             </div>
 
@@ -248,7 +254,7 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
                 Customer Email
               </label>
               <input
-                type="email"
+                type="text"
                 placeholder="customer@example.com"
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
@@ -299,6 +305,7 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
               required
               className="w-full px-4 py-2.5 bg-slate-50/60 border border-slate-200/90 rounded-2xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition-all text-slate-800"
             >
+              <option value="">Select the campaign</option>
               {campaigns.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} ({c.vertical})
@@ -323,7 +330,7 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
           <div className="pt-3">
             <button
               type="submit"
-              disabled={loading || Boolean(optionsError)}
+              disabled={loading || Boolean(optionsError) || buyers.length === 0 || campaigns.length === 0}
               className="btn-primary w-full sm:w-auto px-6 py-2.5 text-xs tracking-wider uppercase font-bold flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {loading ? (

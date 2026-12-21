@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { apiRequest, downloadBase64 } from "@/lib/api";
+import { apiRequest, downloadApiFile } from "@/lib/api";
 import { putCache, takeCache } from "@/lib/tabCache";
 import { useLiveRefresh } from "@/lib/liveRefresh";
 import { useAuth } from "@/context/AuthContext";
@@ -24,6 +24,7 @@ export function NoPickupListView({ onNew }: { onNew?: () => void }) {
   const [rows, setRows] = useState<NoPickupRow[]>(() => takeCache<NoPickupRow[]>("no-pickups") ?? []);
   const [loading, setLoading] = useState(() => takeCache("no-pickups") == null);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const load = () => {
     const cached = takeCache<NoPickupRow[]>("no-pickups");
@@ -49,12 +50,13 @@ export function NoPickupListView({ onNew }: { onNew?: () => void }) {
   const download = async (range: "day" | "week" | "month" | "quarter" | "year" | "all") => {
     setDownloading(range);
     try {
-      const res = await apiRequest<{ filename: string; base64: string; mime: string }>(
-        `/api/crm/no-pickup/export?range=${range}&tzOffset=${new Date().getTimezoneOffset()}`
+      await downloadApiFile(
+        `/api/crm/no-pickup/export?range=${range}&tzOffset=${new Date().getTimezoneOffset()}`,
+        `no-pickup-${range}.xlsx`
       );
-      downloadBase64(res.filename, res.base64, res.mime);
+      setError(null);
     } catch (err: any) {
-      alert(err.message || "Download failed");
+      setError(err.message || "Download failed");
     } finally {
       setDownloading(null);
     }
@@ -69,12 +71,12 @@ export function NoPickupListView({ onNew }: { onNew?: () => void }) {
             <span className="text-[11px] font-extrabold tracking-wider text-slate-500 uppercase">No pickup</span>
           </div>
           <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-900">No Pickups</h1>
-          <p className="text-xs text-slate-500 mt-1">Each download is built from the latest saved no pickups.</p>
+          <p className="text-xs text-slate-500 mt-1">Each download is built from the latest saved no pickups, including the no-pickup sheet.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {canDownload && (["day", "week", "month", "quarter", "year", "all"] as const).map((range) => (
             <button key={range} onClick={() => download(range)} disabled={downloading !== null} className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50">
-              {downloading === range ? "Downloading..." : range === "day" ? "Today" : range === "week" ? "This week" : range === "month" ? "This month" : range === "quarter" ? "Quarter" : range === "year" ? "Year" : "All"}
+              {downloading === range ? "Downloading..." : range === "day" ? "Download today" : range === "week" ? "Download this week" : range === "month" ? "Download this month" : range === "quarter" ? "Download quarter" : range === "year" ? "Download year" : "Download all"}
             </button>
           ))}
           {onNew && (
@@ -82,6 +84,7 @@ export function NoPickupListView({ onNew }: { onNew?: () => void }) {
           )}
         </div>
       </div>
+      {error && <div className="p-3 rounded-2xl bg-rose-50 text-rose-700 text-xs">{error}</div>}
       <div className="kukie-card-static overflow-hidden">
         {loading && rows.length === 0 ? (
           <div className="p-12 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-slate-700" /></div>

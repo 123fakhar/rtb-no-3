@@ -25,10 +25,15 @@ export function CrmListView({
   onNewSubmissionClick,
   title = "CRM Submissions",
 }: CrmListViewProps) {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isManager } = useAuth();
   const seesPhone = user?.role === "ADMIN" || user?.role === "MANAGER";
+  const canEdit = isAdmin || isManager;
   const [entries, setEntries] = useState<any[]>([]);
   const [buyers, setBuyers] = useState<{ id: string; name: string }[]>([]);
+  const [campaigns, setCampaigns] = useState<{ id: string; name: string; vertical?: string }[]>([]);
+  const [editing, setEditing] = useState<any | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -70,11 +75,14 @@ export function CrmListView({
   });
 
   useEffect(() => {
-    if (!isAdmin) return;
-    apiRequest<{ buyers: { id: string; name: string }[] }>("/api/buyers")
-      .then((res) => setBuyers(res.buyers.map((buyer) => ({ id: buyer.id, name: buyer.name }))))
+    if (!canEdit) return;
+    apiRequest<{ buyers: { id: string; name: string; status?: string }[] }>("/api/buyers")
+      .then((res) => setBuyers(res.buyers.filter((buyer) => buyer.status !== "INACTIVE").map((buyer) => ({ id: buyer.id, name: buyer.name }))))
       .catch(console.error);
-  }, [isAdmin]);
+    apiRequest<{ campaigns: { id: string; name: string; vertical?: string; active?: boolean }[] }>("/api/campaigns")
+      .then((res) => setCampaigns(res.campaigns.filter((campaign) => campaign.active !== false)))
+      .catch(console.error);
+  }, [canEdit]);
 
   const handleAssignBuyer = async (id: string, buyerId: string) => {
     if (!buyerId) return;
@@ -91,6 +99,39 @@ export function CrmListView({
       alert(err.message || "Failed to save the buyer");
     } finally {
       setActionLoadingId(null);
+    }
+  };
+
+  const handleSaveEdit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editing) return;
+    const form = new FormData(event.currentTarget);
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      await apiRequest(`/api/crm/${editing.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          fronterName: String(form.get("fronterName") || "").trim(),
+          closerName: String(form.get("closerName") || "").trim(),
+          customerName: String(form.get("customerName") || "").trim(),
+          customerNumber: String(form.get("customerNumber") || "").trim(),
+          customerZip: String(form.get("customerZip") || "").trim(),
+          customerEmail: String(form.get("customerEmail") || "").trim(),
+          did: String(form.get("did") || "").trim(),
+          campaignId: String(form.get("campaignId") || "") || null,
+          buyerId: String(form.get("buyerId") || ""),
+          comment: String(form.get("comment") || "").trim(),
+        }),
+      });
+      clearTabCache();
+      clearDashboardCache();
+      setEditing(null);
+      await loadEntries();
+    } catch (err: any) {
+      setEditError(err.message || "Could not save the CRM form");
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -130,7 +171,7 @@ export function CrmListView({
             {isAdmin
               ? "All submissions with full phone numbers. Only an admin can accept or reject a sale."
               : seesPhone
-              ? "Every closer's sales. You can see the numbers. Only an admin can accept or reject a sale."
+              ? "Every closer's sales. You can see the numbers and edit a submitted CRM form. Only an admin can accept or reject a sale."
               : "Your customer submissions. First 3 digits are masked. Revenue is hidden."}
           </p>
         </div>
@@ -203,7 +244,7 @@ export function CrmListView({
                 <th className="py-3.5 px-4">Closer</th>
                 <th className="py-3.5 px-5">Status</th>
                 <th className="py-3.5 px-4">Comment</th>
-                <th className="py-3.5 px-4 text-right">{isAdmin ? "Admin QA Actions" : "Submitted"}</th>
+                <th className="py-3.5 px-4 text-right">{isAdmin ? "Admin QA Actions" : canEdit ? "Edit" : "Submitted"}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
@@ -312,6 +353,17 @@ export function CrmListView({
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         {isAdmin ? (
                           <div className="flex items-center justify-end gap-1.5">
+                            {entry.editable && (
+                              <button
+                                onClick={() => {
+                                  setEditError(null);
+                                  setEditing(entry);
+                                }}
+                                className="px-2.5 py-1 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200/70 rounded-lg text-xs font-bold"
+                              >
+                                Edit
+                              </button>
+                            )}
                             {isPending && !entry.buyerId ? (
                               <span className="text-[11px] font-semibold text-amber-700">Choose the buyer first</span>
                             ) : isPending ? (
@@ -348,6 +400,16 @@ export function CrmListView({
                               <span className="text-[11px] font-semibold text-slate-400">Recorded</span>
                             )}
                           </div>
+                        ) : canEdit && entry.editable ? (
+                          <button
+                            onClick={() => {
+                              setEditError(null);
+                              setEditing(entry);
+                            }}
+                            className="px-2.5 py-1 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200/70 rounded-lg text-xs font-bold"
+                          >
+                            Edit
+                          </button>
                         ) : (
                           <span className="text-slate-400 font-mono text-[11px]">
                             {new Date(entry.createdAt).toLocaleDateString()}
@@ -383,6 +445,64 @@ export function CrmListView({
           </div>
         </div>
       </div>
+
+      {editing && (
+        <div className="fixed inset-0 z-40 bg-slate-900/40 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveEdit} className="bg-white rounded-3xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">Edit CRM form</h2>
+                <p className="text-xs text-slate-500 mt-1">Correct the closer submission. Accepting or rejecting the sale stays with admin.</p>
+              </div>
+              <button type="button" onClick={() => setEditing(null)} className="text-xs font-bold text-slate-500">Close</button>
+            </div>
+            {editError && <div className="p-3 rounded-2xl bg-rose-50 text-rose-700 text-xs">{editError}</div>}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <EditField label="Agent Name" name="fronterName" defaultValue={editing.fronterName} required />
+              <EditField label="Closer Name" name="closerName" defaultValue={editing.closerName} required />
+              <EditField label="Customer Name" name="customerName" defaultValue={editing.customerName} required />
+              <EditField label="Customer Number" name="customerNumber" defaultValue={editing.customerNumber} required />
+              <EditField label="ZIP" name="customerZip" defaultValue={editing.customerZip} required />
+              <EditField label="Email" name="customerEmail" defaultValue={editing.customerEmail || ""} />
+              <EditField label="DID" name="did" defaultValue={editing.did || ""} />
+              <label className="block">
+                <span className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">Buyer</span>
+                <select name="buyerId" defaultValue={editing.buyerId || ""} required className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
+                  <option value="">Select the buyer</option>
+                  {buyers.map((buyer) => (
+                    <option key={buyer.id} value={buyer.id}>{buyer.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">Campaign</span>
+                <select name="campaignId" defaultValue={editing.campaignId || ""} className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs">
+                  <option value="">Select the campaign</option>
+                  {campaigns.map((campaign) => (
+                    <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block sm:col-span-2">
+                <span className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">Comment</span>
+                <textarea name="comment" defaultValue={editing.comment || ""} rows={3} className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs" />
+              </label>
+            </div>
+            <button type="submit" disabled={savingEdit} className="btn-primary px-5 py-2.5 text-xs font-bold uppercase tracking-wider disabled:opacity-50">
+              {savingEdit ? "Saving..." : "Save changes"}
+            </button>
+          </form>
+        </div>
+      )}
     </div>
+  );
+}
+
+function EditField({ label, name, defaultValue, required }: { label: string; name: string; defaultValue: string; required?: boolean }) {
+  return (
+    <label className="block">
+      <span className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wider">{label}</span>
+      <input name={name} defaultValue={defaultValue} required={required} className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs" />
+    </label>
   );
 }

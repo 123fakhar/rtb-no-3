@@ -5,11 +5,11 @@ import { prisma } from "../lib/prisma";
 import { asyncHandler, HttpError } from "../lib/http";
 import { isCloserRole, requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
 import { periodStart, shiftParts } from "../lib/pkt";
-import { crmReviewWhere, entryWhen, isPortalStat, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers, salesBookWhere, withoutSheetDuplicates } from "../lib/records";
+import { crmReviewWhere, entryWhen, isEditableCrmForm, isPortalStat, isSalesBook, noPickupHistoryWhere, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers, salesBookWhere, withoutSheetDuplicates } from "../lib/records";
 import { closerNameForSubmit } from "../lib/renamePerson";
 import { phoneKey, syncLeadSale } from "../services/sale";
 import { clearDashboardCache } from "./analytics";
-import { workbookFile } from "../services/excel";
+import { workbookBuffer, workbookMime } from "../services/excel";
 
 export const crmRouter = Router();
 
@@ -25,7 +25,7 @@ const createCrmSchema = z.object({
     .min(7, "Customer Number is required")
     .max(25),
   customerZip: z.string().trim().min(3, "Customer ZIP is required").max(15),
-  customerEmail: z.string().trim().email().or(z.literal("")).default(""),
+  customerEmail: z.string().trim().max(120).default(""),
   did: z.string().trim().max(30).default(""),
   campaignId: z.string().min(1, "Campaign is required").nullable().optional(),
   buyerId: z.string().min(1, "Buyer is required"),
@@ -81,7 +81,14 @@ function formatCrmEntry(entry: any, isAdmin: boolean) {
     reviewedAt: entry.reviewedAt ? entry.reviewedAt.toISOString() : null,
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
+    editable: isEditableCrmForm(entry),
   };
+}
+
+function sendWorkbook(res: { setHeader: (name: string, value: string) => void; send: (body: Buffer) => void }, filename: string, buffer: Buffer) {
+  res.setHeader("Content-Type", workbookMime);
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.send(buffer);
 }
 
 /**
@@ -266,6 +273,71 @@ crmRouter.patch(
 );
 
 /**
+ * PATCH /api/crm/:id
+ * Managers and admins can correct a closer's CRM form after it is submitted.
+ * Sheet history stays unchanged. Status is still reviewed separately.
+ */
+crmRouter.patch(
+  "/:id",
+  requireSalesAccess,
+  asyncHandler(async (req, res) => {
+    const data = createCrmSchema.parse(req.body);
+    const existing = await prisma.crmEntry.findUnique({ where: { id: req.params.id } });
+    if (!existing) throw new HttpError(404, "CRM Entry not found");
+    if (!isEditableCrmForm(existing)) throw new HttpError(400, "Only a closer CRM form can be edited");
+
+    const buyer = await prisma.buyer.findUnique({ where: { id: data.buyerId }, select: { id: true } });
+    if (!buyer) throw new HttpError(400, "Choose a buyer for this sale");
+    if (data.campaignId) {
+      const campaign = await prisma.campaign.findUnique({ where: { id: data.campaignId }, select: { id: true } });
+      if (!campaign) throw new HttpError(400, "Choose a campaign");
+    }
+
+    const key = phoneKey(data.customerNumber);
+    const storedNumber = key.length >= 9 ? key : data.customerNumber;
+    let leadId = existing.leadId;
+    if (key.length >= 9) {
+      const leadMatches = await prisma.lead.findMany({
+        where: { phone: { contains: key.length > 10 ? key.slice(-10) : key } },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: { id: true, phone: true },
+      });
+      leadId = leadMatches.find((lead) => phoneKey(lead.phone) === key)?.id ?? existing.leadId;
+    }
+
+    const updated = await prisma.crmEntry.update({
+      where: { id: existing.id },
+      data: {
+        fronterName: data.fronterName,
+        closerName: data.closerName,
+        customerName: data.customerName,
+        customerNumber: storedNumber,
+        customerZip: data.customerZip,
+        customerEmail: data.customerEmail,
+        did: data.did,
+        campaignId: data.campaignId ?? null,
+        buyerId: buyer.id,
+        leadId,
+        comment: data.comment,
+      },
+      include: {
+        campaign: { select: { id: true, name: true, vertical: true } },
+        buyer: { select: { id: true, name: true } },
+        agent: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    if (existing.leadId && existing.leadId !== leadId) await syncLeadSale(existing.leadId);
+    if (leadId && (existing.status === "APPROVED" || existing.status === "REJECTED" || existing.status === "PENDING")) {
+      await syncLeadSale(leadId);
+    }
+    clearDashboardCache();
+    res.json({ entry: formatCrmEntry(updated, true) });
+  })
+);
+
+/**
  * PATCH /api/crm/:id/review
  * Admin approve or reject a CRM submission.
  */
@@ -423,7 +495,7 @@ crmRouter.get(
       entry.buyer?.name ?? "",
       entry.comment,
     ]);
-    const file = await workbookFile(`sales-${range}.xlsx`, [
+    const buffer = await workbookBuffer([
       "Date",
       "Status",
       "Agent Name",
@@ -438,7 +510,7 @@ crmRouter.get(
       "Buyer",
       "Comment",
     ], rows);
-    res.json({ ...file, count: entries.length });
+    sendWorkbook(res, `sales-${range}.xlsx`, buffer);
   })
 );
 
@@ -528,9 +600,9 @@ crmRouter.get(
   asyncHandler(async (req, res) => {
     const seeAll = req.user!.role === "ADMIN" || req.user!.role === "MANAGER";
     const entries = await prisma.crmEntry.findMany({
-      where: { kind: "NO_PICKUP", ...(seeAll ? {} : { agentId: req.user!.id }) },
-      orderBy: { createdAt: "desc" },
-      take: 200,
+      where: { AND: [noPickupHistoryWhere, ...(seeAll ? [] : [{ agentId: req.user!.id }])] },
+      orderBy: [{ reportedAt: "desc" }, { createdAt: "desc" }],
+      take: 500,
       include: {
         campaign: { select: { name: true } },
         buyer: { select: { name: true } },
@@ -558,8 +630,13 @@ crmRouter.get(
   asyncHandler(async (req, res) => {
     const { range, from } = exportRange(req);
     const entries = await prisma.crmEntry.findMany({
-      where: { kind: "NO_PICKUP", ...(from ? { OR: [{ reportedAt: { gte: from } }, { reportedAt: null, createdAt: { gte: from } }] } : {}) },
-      orderBy: { reportedAt: "desc" },
+      where: {
+        AND: [
+          noPickupHistoryWhere,
+          ...(from ? [{ OR: [{ reportedAt: { gte: from } }, { reportedAt: null, createdAt: { gte: from } }] }] : []),
+        ],
+      },
+      orderBy: [{ reportedAt: "desc" }, { createdAt: "desc" }],
       include: {
         campaign: { select: { name: true } },
         buyer: { select: { name: true } },
@@ -575,7 +652,7 @@ crmRouter.get(
       entry.fronterName,
       entry.closerName?.trim() || entry.agent?.email || "",
     ]);
-    const file = await workbookFile(`no-pickup-${range}.xlsx`, [
+    const buffer = await workbookBuffer([
       "Date",
       "Phone",
       "Campaign",
@@ -584,7 +661,7 @@ crmRouter.get(
       "Agent Name",
       "Closer",
     ], rows);
-    res.json({ ...file, count: entries.length });
+    sendWorkbook(res, `no-pickup-${range}.xlsx`, buffer);
   })
 );
 
