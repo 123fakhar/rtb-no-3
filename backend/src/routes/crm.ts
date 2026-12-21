@@ -5,7 +5,7 @@ import { prisma } from "../lib/prisma";
 import { asyncHandler, HttpError } from "../lib/http";
 import { isCloserRole, requireAdmin, requireAuth, requireSalesAccess } from "../middleware/auth";
 import { periodStart, shiftParts } from "../lib/pkt";
-import { entryWhen, isPortalStat, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers, withoutSheetDuplicates } from "../lib/records";
+import { crmReviewWhere, entryWhen, isPortalStat, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers, salesBookWhere, withoutSheetDuplicates } from "../lib/records";
 import { closerNameForSubmit } from "../lib/renamePerson";
 import { phoneKey, syncLeadSale } from "../services/sale";
 import { workbookFile } from "../services/excel";
@@ -305,7 +305,14 @@ crmRouter.patch(
  * daily trend, and campaign distribution.
  */
 function rangeStart(range: string, _tzOffsetMin: number) {
-  return periodStart(range === "week" || range === "month" ? range : "day");
+  if (range === "week" || range === "month" || range === "quarter" || range === "year") return periodStart(range);
+  return periodStart("day");
+}
+
+function inRange(entry: { pingId?: string | null; createdAt: Date; reportedAt?: Date | null }, from: Date | null) {
+  if (!from) return true;
+  const when = entryWhen(entry);
+  return when != null && when >= from;
 }
 
 crmRouter.get(
@@ -315,7 +322,7 @@ crmRouter.get(
     const range = typeof _req.query.range === "string" ? _req.query.range : "all";
     const tzRaw = Number(_req.query.tzOffset);
     const tzOffsetMin = Number.isFinite(tzRaw) ? tzRaw : 0;
-    const from = range === "day" || range === "week" || range === "month" ? rangeStart(range, tzOffsetMin) : null;
+    const from = range === "day" || range === "week" || range === "month" || range === "quarter" || range === "year" ? rangeStart(range, tzOffsetMin) : null;
     const allEntries = (await prisma.crmEntry.findMany({
       where: portalStatsWhere(null),
       select: {
@@ -331,10 +338,7 @@ crmRouter.get(
       },
     })).filter(isPortalStat);
     const counted = withoutSheetDuplicates(allEntries);
-    const entries = from ? counted.filter((entry) => {
-      const when = entryWhen(entry);
-      return when != null && when >= from;
-    }) : counted;
+    const entries = counted.filter((entry) => inRange(entry, from));
     const portalUsers = await prisma.user.findMany({
       where: { active: true, role: { in: ["CLOSER", "AGENT"] } },
       select: { id: true, name: true, email: true },
@@ -376,7 +380,8 @@ crmRouter.get(
 );
 
 function exportRange(req: { query: { range?: unknown; tzOffset?: unknown } }) {
-  const range = req.query.range === "week" || req.query.range === "month" || req.query.range === "all" ? String(req.query.range) : "day";
+  const requested = typeof req.query.range === "string" ? req.query.range : "day";
+  const range = ["day", "week", "month", "quarter", "year", "all"].includes(requested) ? requested : "day";
   const tzRaw = Number(req.query.tzOffset);
   const tzOffsetMin = Number.isFinite(tzRaw) ? tzRaw : 0;
   const from = range === "all" ? null : rangeStart(range, tzOffsetMin);
@@ -388,15 +393,16 @@ crmRouter.get(
   requireSalesAccess,
   asyncHandler(async (req, res) => {
     const { range, from } = exportRange(req);
-    const entries = withoutSheetDuplicates(await prisma.crmEntry.findMany({
-      where: { AND: [recordedSaleWhere, ...(from ? [{ createdAt: { gte: from } }] : [])] },
+    const loaded = await prisma.crmEntry.findMany({
+      where: { OR: [salesBookWhere, crmReviewWhere] },
       orderBy: { createdAt: "desc" },
       include: {
         campaign: { select: { name: true } },
         buyer: { select: { name: true } },
         agent: { select: { name: true, email: true } },
       },
-    }));
+    });
+    const entries = withoutSheetDuplicates(loaded.filter(isPortalStat)).filter((entry) => inRange(entry, from));
 
     const rows = entries.map((entry) => [
       entry.createdAt.toISOString(),
@@ -547,7 +553,7 @@ crmRouter.get(
   asyncHandler(async (req, res) => {
     const { range, from } = exportRange(req);
     const entries = await prisma.crmEntry.findMany({
-      where: { kind: "NO_PICKUP", ...(from ? { reportedAt: { gte: from } } : {}) },
+      where: { kind: "NO_PICKUP", ...(from ? { OR: [{ reportedAt: { gte: from } }, { reportedAt: null, createdAt: { gte: from } }] } : {}) },
       orderBy: { reportedAt: "desc" },
       include: {
         campaign: { select: { name: true } },

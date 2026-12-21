@@ -25,12 +25,18 @@ interface LeadBuyerRoutingProps {
   onClose: () => void;
 }
 
-type BuyerBlock = { buyerId: string; status: "APPROVED" | "REJECTED" };
+type BuyerBlock = { buyerId: string; status: "APPROVED" | "REJECTED"; reason?: "SALE" | "REJECTED" | "NO_PICKUP" };
 
-function blockMessage(status: "APPROVED" | "REJECTED") {
-  return status === "APPROVED"
+function blockMessage(block: BuyerBlock) {
+  if (block.reason === "NO_PICKUP") return "This lead was already a no pickup for this buyer";
+  return block.status === "APPROVED"
     ? "You already made a sale on this lead to this buyer"
     : "This lead was already rejected for this buyer";
+}
+
+function blockLabel(block: BuyerBlock) {
+  if (block.reason === "NO_PICKUP") return "No pickup";
+  return block.status === "APPROVED" ? "Sale accepted" : "Rejected";
 }
 
 export function LeadBuyerRouting({ leadId, onClose }: LeadBuyerRoutingProps) {
@@ -92,7 +98,7 @@ export function LeadBuyerRouting({ leadId, onClose }: LeadBuyerRoutingProps) {
   const handleSendPing = async (config: any, buyer: any) => {
     const block = buyerBlock(buyer.id);
     if (block) {
-      setSaleNotice(blockMessage(block.status));
+      setSaleNotice(blockMessage(block));
       return;
     }
     if (pendingConfigs.has(config.id)) return;
@@ -305,7 +311,7 @@ export function LeadBuyerRouting({ leadId, onClose }: LeadBuyerRoutingProps) {
                       <button
                         key={config.id}
                         onClick={() => handleSendPing(config, buyer)}
-                        disabled={isPending}
+                        disabled={isPending || Boolean(block)}
                         className="kukie-card p-4 text-left flex flex-col justify-between h-28 group relative border border-white/90 hover:border-blue-300/80 transition-all cursor-pointer disabled:opacity-60"
                       >
                         <div className="flex items-start justify-between">
@@ -333,7 +339,7 @@ export function LeadBuyerRouting({ leadId, onClose }: LeadBuyerRoutingProps) {
                             </span>
                           ) : block ? (
                             <span className={`font-bold text-[11px] ${block.status === "APPROVED" ? "text-amber-700" : "text-rose-700"}`}>
-                              {block.status === "APPROVED" ? "Sale accepted" : "Rejected"}
+                              {blockLabel(block)}
                             </span>
                           ) : (
                             <span className="text-slate-500 group-hover:text-blue-600 font-bold text-[11px] flex items-center gap-1">

@@ -12,6 +12,8 @@ export const ALREADY_SOLD_MESSAGE = "You already made a sale on this lead to thi
 export const ALREADY_SOLD_CODE = "ALREADY_SOLD";
 export const ALREADY_REJECTED_MESSAGE = "This lead was already rejected for this buyer";
 export const ALREADY_REJECTED_CODE = "ALREADY_REJECTED";
+export const ALREADY_NO_PICKUP_MESSAGE = "This lead was already a no pickup for this buyer";
+export const ALREADY_NO_PICKUP_CODE = "ALREADY_NO_PICKUP";
 
 export interface PingInput {
   lead: Lead & { campaign: Campaign | null };
@@ -27,6 +29,9 @@ export async function executePing(input: PingInput) {
   const block = reviewed.find((entry) => entry.buyerId === rtbConfig.buyerId);
   if (block?.status === "APPROVED") {
     throw new HttpError(409, ALREADY_SOLD_MESSAGE, ALREADY_SOLD_CODE);
+  }
+  if (block?.reason === "NO_PICKUP") {
+    throw new HttpError(409, ALREADY_NO_PICKUP_MESSAGE, ALREADY_NO_PICKUP_CODE);
   }
   if (block?.status === "REJECTED") {
     throw new HttpError(409, ALREADY_REJECTED_MESSAGE, ALREADY_REJECTED_CODE);

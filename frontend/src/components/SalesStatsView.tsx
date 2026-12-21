@@ -24,14 +24,18 @@ interface SalesSummary {
   rejected: number;
 }
 
-type Range = "all" | "day" | "week" | "month";
+type Range = "all" | "day" | "week" | "month" | "quarter" | "year";
 
 const rangeLabel: Record<Range, string> = {
   all: "All",
   day: "Today",
   week: "This week",
   month: "This month",
+  quarter: "Quarter",
+  year: "Year",
 };
+
+const downloadRanges: Range[] = ["day", "week", "month", "quarter", "year", "all"];
 
 export function SalesStatsView() {
   const { isAdmin, isManager } = useAuth();
@@ -70,12 +74,12 @@ export function SalesStatsView() {
       .finally(() => setLoading(false));
   }, [range]);
 
-  const download = async (kind: "sales" | "no-pickup") => {
-    setDownloading(kind);
+  const download = async (kind: "sales" | "no-pickup", downloadRange: Range = range) => {
+    setDownloading(`${kind}:${downloadRange}`);
     try {
       const path = kind === "sales" ? "/api/crm/export" : "/api/crm/no-pickup/export";
       const res = await apiRequest<{ filename: string; base64: string; mime: string }>(
-        `${path}?range=${range}&tzOffset=${new Date().getTimezoneOffset()}`
+        `${path}?range=${downloadRange}&tzOffset=${new Date().getTimezoneOffset()}`
       );
       downloadBase64(res.filename, res.base64, res.mime);
     } catch (err: any) {
@@ -118,15 +122,20 @@ export function SalesStatsView() {
               {rangeLabel[item]}
             </button>
           ))}
+          {canDownload && downloadRanges.map((item) => (
+            <button
+              key={`sales-${item}`}
+              onClick={() => download("sales", item)}
+              disabled={downloading !== null}
+              className="px-3 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold disabled:opacity-50"
+            >
+              {downloading === `sales:${item}` ? "Downloading..." : `Sales ${rangeLabel[item]}`}
+            </button>
+          ))}
           {canDownload && (
-            <>
-              <button onClick={() => download("sales")} disabled={downloading !== null} className="px-3 py-2 rounded-xl bg-blue-700 text-white text-xs font-bold disabled:opacity-50">
-                {downloading === "sales" ? "Downloading..." : "Download sales"}
-              </button>
-              <button onClick={() => download("no-pickup")} disabled={downloading !== null} className="px-3 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold disabled:opacity-50">
-                {downloading === "no-pickup" ? "Downloading..." : "Download no pickups"}
-              </button>
-            </>
+            <button onClick={() => download("no-pickup")} disabled={downloading !== null} className="px-3 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold disabled:opacity-50">
+              {downloading === `no-pickup:${range}` ? "Downloading..." : "Download no pickups"}
+            </button>
           )}
         </div>
       </div>

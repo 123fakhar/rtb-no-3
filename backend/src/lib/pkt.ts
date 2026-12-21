@@ -38,8 +38,14 @@ export function shiftStartInstant(parts: Pick<ShiftParts, "year" | "month" | "da
   return new Date(Date.UTC(parts.year, parts.month, parts.day, 13, 0, 0));
 }
 
-export function periodStart(range: "day" | "week" | "month", now = new Date()) {
+export type PeriodRange = "day" | "week" | "month" | "quarter" | "year";
+
+export function periodStart(range: PeriodRange, now = new Date()) {
   const parts = shiftParts(now);
+  if (range === "year") return shiftStartInstant({ year: parts.year, month: 0, day: 1 });
+  if (range === "quarter") {
+    return shiftStartInstant({ year: parts.year, month: Math.floor(parts.month / 3) * 3, day: 1 });
+  }
   if (range === "month") return shiftStartInstant({ ...parts, day: 1 });
   if (range === "week") {
     const back = parts.weekday === 0 ? 6 : parts.weekday - 1;

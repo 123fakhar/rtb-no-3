@@ -12,7 +12,10 @@ export const salesBookWhere: Prisma.CrmEntryWhereInput = {
 /** CRM forms a person submitted or a manager reviewed. Buyer blocks stay out. */
 export const crmReviewWhere: Prisma.CrmEntryWhereInput = {
   kind: "SALE",
-  NOT: [{ pingId: "sheet-import" }, salesBookWhere],
+  AND: [
+    { OR: [{ pingId: null }, { pingId: { not: "sheet-import" } }] },
+    { NOT: salesBookWhere },
+  ],
 };
 
 export const recordedSaleWhere: Prisma.CrmEntryWhereInput = {

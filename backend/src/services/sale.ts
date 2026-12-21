@@ -11,48 +11,98 @@ export function phoneKey(value: string): string {
 export type ReviewedBuyerBlock = {
   buyerId: string;
   status: "APPROVED" | "REJECTED";
+  reason: "SALE" | "REJECTED" | "NO_PICKUP";
 };
+
+function didCode(value: string | null | undefined) {
+  const compact = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const coded = compact.match(/D0*(\d+)/);
+  if (coded) return String(Number(coded[1]));
+  const numbered = compact.match(/^0*(\d+)$/);
+  return numbered ? String(Number(numbered[1])) : null;
+}
+
+function blockRank(reason: ReviewedBuyerBlock["reason"]) {
+  if (reason === "SALE") return 3;
+  if (reason === "NO_PICKUP") return 2;
+  return 1;
+}
 
 /**
  * Buyers this phone number must not be sent to again.
- * An admin approval or rejection both close that buyer. A pending review does not.
- * A new lead with the same number is still the same customer.
+ * An accepted sale, a rejected sale, or a no pickup closes that buyer.
+ * A sheet sale with only a DID closes every buyer on that same D-code.
+ * A pending review does not. A new lead with the same number is still the same customer.
  */
 export async function reviewedBuyerBlocksForPhone(phone: string): Promise<ReviewedBuyerBlock[]> {
   const key = phoneKey(phone);
   if (key.length < 9) return [];
+  const tail = key.length > 10 ? key.slice(-10) : key;
 
-  const storedKeys = key.length === 10 ? [key, `1${key}`] : [key];
-  const reviewed = {
-    status: { in: ["APPROVED", "REJECTED"] as ("APPROVED" | "REJECTED")[] },
-    buyerId: { not: null },
-  };
-  const [byNumber, byLead] = await Promise.all([
+  const [rows, buyers] = await Promise.all([
     prisma.crmEntry.findMany({
-      where: { ...reviewed, customerNumber: { in: storedKeys } },
-      select: { buyerId: true, status: true, customerNumber: true },
+      where: {
+        OR: [
+          { buyerId: { not: null }, status: { in: ["APPROVED", "REJECTED"] } },
+          { buyerId: { not: null }, kind: "NO_PICKUP" },
+          { buyerId: null, kind: "SALE", status: "APPROVED" },
+        ],
+        AND: [{
+          OR: [
+            { customerNumber: { contains: tail } },
+            { lead: { is: { phone: { contains: tail } } } },
+          ],
+        }],
+      },
+      select: {
+        buyerId: true,
+        status: true,
+        kind: true,
+        did: true,
+        customerNumber: true,
+        lead: { select: { phone: true } },
+      },
     }),
-    prisma.crmEntry.findMany({
-      where: { ...reviewed, lead: { is: { phone: { in: storedKeys } } } },
-      select: { buyerId: true, status: true, customerNumber: true, lead: { select: { phone: true } } },
-    }),
+    prisma.buyer.findMany({ select: { id: true, name: true } }),
   ]);
-  const rows = [
-    ...byNumber.map((row) => ({ ...row, leadPhone: "" })),
-    ...byLead.map((row) => ({ ...row, leadPhone: row.lead?.phone ?? "" })),
-  ];
 
-  const byBuyer = new Map<string, "APPROVED" | "REJECTED">();
-  for (const row of rows) {
-    if (!row.buyerId) continue;
-    if (row.status !== "APPROVED" && row.status !== "REJECTED") continue;
-    const sameCustomer = phoneKey(row.customerNumber) === key || phoneKey(row.leadPhone) === key;
-    if (!sameCustomer) continue;
-    if (byBuyer.get(row.buyerId) === "APPROVED") continue;
-    byBuyer.set(row.buyerId, row.status);
+  const buyersByCode = new Map<string, string[]>();
+  for (const buyer of buyers) {
+    const code = buyerCode(buyer.name);
+    if (!code) continue;
+    const list = buyersByCode.get(code) || [];
+    list.push(buyer.id);
+    buyersByCode.set(code, list);
   }
 
-  return [...byBuyer.entries()].map(([buyerId, status]) => ({ buyerId, status }));
+  const byBuyer = new Map<string, ReviewedBuyerBlock>();
+  const remember = (buyerId: string, reason: ReviewedBuyerBlock["reason"]) => {
+    const current = byBuyer.get(buyerId);
+    if (current && blockRank(current.reason) >= blockRank(reason)) return;
+    byBuyer.set(buyerId, {
+      buyerId,
+      status: reason === "SALE" ? "APPROVED" : "REJECTED",
+      reason,
+    });
+  };
+
+  for (const row of rows) {
+    const sameCustomer = phoneKey(row.customerNumber) === key || phoneKey(row.lead?.phone || "") === key;
+    if (!sameCustomer) continue;
+    const reason: ReviewedBuyerBlock["reason"] | null =
+      row.kind === "NO_PICKUP" ? "NO_PICKUP" : row.status === "APPROVED" ? "SALE" : row.status === "REJECTED" ? "REJECTED" : null;
+    if (!reason) continue;
+    if (row.buyerId) {
+      remember(row.buyerId, reason);
+      continue;
+    }
+    if (reason !== "SALE") continue;
+    const code = didCode(row.did);
+    if (!code) continue;
+    for (const buyerId of buyersByCode.get(code) || []) remember(buyerId, "SALE");
+  }
+
+  return [...byBuyer.values()];
 }
 
 /** D12 and "Buyer D12 New" are the same buyer code. D34 and D38 are not. */

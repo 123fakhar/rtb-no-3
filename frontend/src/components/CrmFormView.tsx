@@ -141,7 +141,7 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
           CRM Lead Submission
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          The agent name is the person who opened the lead. Type your own name as the closer. That name is what managers and admins see on sales stats. Choose the buyer this sale belongs to. After an admin accepts or rejects it, this number cannot be sent to that buyer again.
+          The agent name is the person who opened the lead. Type your own name as the closer. That name is what managers and admins see on sales stats. Choose the buyer this sale belongs to. The sale is saved as soon as you submit. After it is accepted, rejected, or marked no pickup, this number cannot be sent to that buyer again.
         </p>
       </div>
 

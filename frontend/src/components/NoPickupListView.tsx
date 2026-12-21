@@ -41,7 +41,7 @@ export function NoPickupListView({ onNew }: { onNew?: () => void }) {
     load();
   }, []);
 
-  const download = async (range: "day" | "week" | "month" | "all") => {
+  const download = async (range: "day" | "week" | "month" | "quarter" | "year" | "all") => {
     setDownloading(range);
     try {
       const res = await apiRequest<{ filename: string; base64: string; mime: string }>(
@@ -67,9 +67,9 @@ export function NoPickupListView({ onNew }: { onNew?: () => void }) {
           <p className="text-xs text-slate-500 mt-1">Each download is built from the latest saved no pickups.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {canDownload && (["day", "week", "month", "all"] as const).map((range) => (
+          {canDownload && (["day", "week", "month", "quarter", "year", "all"] as const).map((range) => (
             <button key={range} onClick={() => download(range)} disabled={downloading !== null} className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50">
-              {downloading === range ? "Downloading..." : range === "day" ? "Today" : range === "week" ? "This week" : range === "month" ? "This month" : "All"}
+              {downloading === range ? "Downloading..." : range === "day" ? "Today" : range === "week" ? "This week" : range === "month" ? "This month" : range === "quarter" ? "Quarter" : range === "year" ? "Year" : "All"}
             </button>
           ))}
           {onNew && (
