@@ -90,13 +90,13 @@ export function CrmAnalyticsView() {
   const agents = (data.agents || []).filter((row) => matches(row) && (needle || row.total > 0));
   const closers = (data.closers || []).filter((row) => matches(row) && (needle || row.total > 0));
 
-  const agentChartData = agentPerformance.slice(0, 10).map((a) => ({
-    name: String(a.name || "Agent").replace("Agent ", "Ag "),
-    fullName: a.name,
-    approved: a.approved,
-    pending: a.pending,
-    rejected: a.rejected,
-    total: a.total,
+  const closerChartData = closers.slice(0, 10).map((closer) => ({
+    name: String(closer.name || "Closer"),
+    fullName: closer.name,
+    approved: closer.approved,
+    pending: closer.pending,
+    rejected: closer.rejected,
+    total: closer.total,
   }));
 
   const pieData = [
@@ -198,27 +198,27 @@ export function CrmAnalyticsView() {
 
       {/* Interactive Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Interactive Bar Chart for Agent Performance */}
+        {/* Interactive Bar Chart for Closer Performance */}
         <div className="lg:col-span-2 kukie-card p-6 min-w-0">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-base font-bold text-slate-900 tracking-tight">
-                Agent Performance Breakdown
+                Closer Performance Breakdown
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Approved vs pending vs rejected submissions per agent
+                Approved vs pending vs rejected submissions per closer
               </p>
             </div>
             <Award className="w-4 h-4 text-slate-400" />
           </div>
 
           <div className="h-72 w-full min-w-0">
-            {agentChartData.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-400">No agent sales to chart.</div>
+            {closerChartData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-slate-400">No closer sales to chart.</div>
             ) : (
             <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart
-                data={agentChartData}
+                data={closerChartData}
                 margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
