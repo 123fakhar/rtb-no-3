@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { clearTabCache } from "@/lib/tabCache";
+import { clearDashboardCache } from "@/lib/dashboardData";
 import { useAuth } from "@/context/AuthContext";
 import { CheckCircle2, Loader2, PhoneOff } from "lucide-react";
 
@@ -71,6 +73,8 @@ export function NoPickupFormView({ onSuccess }: NoPickupFormViewProps) {
           date,
         }),
       });
+      clearTabCache();
+      clearDashboardCache();
       setSubmitted(true);
       setTimeout(() => onSuccess?.(), 1200);
     } catch (err: any) {

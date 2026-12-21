@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import { putCache, takeCache } from "@/lib/tabCache";
+import { useLiveRefresh } from "@/lib/liveRefresh";
 import { Loader2 } from "lucide-react";
 import { PerformanceCharts } from "./PerformanceCharts";
 
@@ -20,7 +21,7 @@ export function AgentPerformanceView() {
   const [data, setData] = useState<Performance | null>(() => takeCache<Performance>("my-performance") ?? null);
   const [loading, setLoading] = useState(() => takeCache("my-performance") == null);
 
-  useEffect(() => {
+  const loadPerformance = () => {
     apiRequest<{ performance: Performance }>("/api/analytics/me")
       .then((res) => {
         setData(res.performance);
@@ -28,7 +29,13 @@ export function AgentPerformanceView() {
       })
       .catch(console.error)
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadPerformance();
   }, []);
+
+  useLiveRefresh(loadPerformance);
 
   if ((loading && !data) || !data) {
     return (

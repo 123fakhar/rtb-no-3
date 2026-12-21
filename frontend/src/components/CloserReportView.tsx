@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import { putCache, takeCache } from "@/lib/tabCache";
+import { useLiveRefresh } from "@/lib/liveRefresh";
 import { Loader2 } from "lucide-react";
 
 type Range = "day" | "week" | "month";
@@ -32,13 +33,13 @@ export function CloserReportView() {
   const [loading, setLoading] = useState(() => takeCache("my-sales:day") == null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadReport = useCallback((silent = false) => {
     const cached = takeCache<Report>(`my-sales:${range}`);
-    if (cached) {
+    if (!silent && cached) {
       setReport(cached);
       setLoading(false);
-    } else setLoading(true);
-    apiRequest<Report>(`/api/crm/my-sales?range=${range}&tzOffset=${new Date().getTimezoneOffset()}`)
+    } else if (!silent) setLoading(true);
+    return apiRequest<Report>(`/api/crm/my-sales?range=${range}&tzOffset=${new Date().getTimezoneOffset()}`)
       .then((res) => {
         setReport(res);
         putCache(`my-sales:${range}`, res);
@@ -47,6 +48,14 @@ export function CloserReportView() {
       .catch((err) => setError(err.message || "Could not load your report"))
       .finally(() => setLoading(false));
   }, [range]);
+
+  useEffect(() => {
+    loadReport();
+  }, [loadReport]);
+
+  useLiveRefresh(() => {
+    loadReport(true);
+  });
 
   const cards = [
     { label: "Pending", value: report?.pending ?? 0 },

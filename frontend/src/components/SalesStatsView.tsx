@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest, downloadBase64 } from "@/lib/api";
 import { putCache, takeCache } from "@/lib/tabCache";
+import { useLiveRefresh } from "@/lib/liveRefresh";
 import { useAuth } from "@/context/AuthContext";
 import { Loader2 } from "lucide-react";
 
@@ -51,15 +52,15 @@ export function SalesStatsView() {
   const [downloading, setDownloading] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
-  useEffect(() => {
+  const loadSales = useCallback((silent = false) => {
     const cachedAgents = takeCache<SalesRow[]>(`sales-agents:${range}`);
     const cachedClosers = takeCache<SalesRow[]>(`sales-closers:${range}`);
-    if (cachedAgents || cachedClosers) {
+    if (!silent && (cachedAgents || cachedClosers)) {
       if (cachedAgents) setAgents(cachedAgents);
       if (cachedClosers) setClosers(cachedClosers);
       setLoading(false);
-    } else setLoading(true);
-    apiRequest<{ agents: SalesRow[]; closers: SalesRow[]; summary?: SalesSummary }>(
+    } else if (!silent) setLoading(true);
+    return apiRequest<{ agents: SalesRow[]; closers: SalesRow[]; summary?: SalesSummary }>(
       `/api/crm/sales-stats?range=${range}&tzOffset=${new Date().getTimezoneOffset()}`
     )
       .then((res) => {
@@ -73,6 +74,14 @@ export function SalesStatsView() {
       .catch((err) => setError(err.message || "Could not load sales"))
       .finally(() => setLoading(false));
   }, [range]);
+
+  useEffect(() => {
+    loadSales();
+  }, [loadSales]);
+
+  useLiveRefresh(() => {
+    loadSales(true);
+  });
 
   const download = async (kind: "sales" | "no-pickup", downloadRange: Range = range) => {
     setDownloading(`${kind}:${downloadRange}`);

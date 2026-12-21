@@ -8,6 +8,7 @@ import { periodStart, shiftParts } from "../lib/pkt";
 import { crmReviewWhere, entryWhen, isPortalStat, isSalesBook, personKey, portalStatsWhere, recordedSaleWhere, rosterForPortalUsers, salesBookWhere, withoutSheetDuplicates } from "../lib/records";
 import { closerNameForSubmit } from "../lib/renamePerson";
 import { phoneKey, syncLeadSale } from "../services/sale";
+import { clearDashboardCache } from "./analytics";
 import { workbookFile } from "../services/excel";
 
 export const crmRouter = Router();
@@ -209,6 +210,7 @@ crmRouter.post(
       },
     });
 
+    clearDashboardCache();
     const isAdmin = req.user!.role === "ADMIN" || req.user!.role === "MANAGER";
     res.status(201).json({
       entry: formatCrmEntry(entry, isAdmin),
@@ -258,6 +260,7 @@ crmRouter.patch(
     if (leadId && (existing.status === "APPROVED" || existing.status === "REJECTED")) {
       await syncLeadSale(leadId);
     }
+    clearDashboardCache();
     res.json({ entry: formatCrmEntry(updated, true) });
   })
 );
@@ -294,6 +297,7 @@ crmRouter.patch(
     });
 
     if (existing.leadId) await syncLeadSale(existing.leadId);
+    clearDashboardCache();
 
     res.json({ entry: formatCrmEntry(updated, true) });
   })
@@ -503,6 +507,7 @@ crmRouter.post(
       },
     });
 
+    clearDashboardCache();
     res.status(201).json({
       entry: {
         id: entry.id,

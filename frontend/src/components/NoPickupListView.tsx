@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { apiRequest, downloadBase64 } from "@/lib/api";
 import { putCache, takeCache } from "@/lib/tabCache";
+import { useLiveRefresh } from "@/lib/liveRefresh";
 import { useAuth } from "@/context/AuthContext";
 import { Loader2, PhoneOff } from "lucide-react";
 
@@ -40,6 +41,10 @@ export function NoPickupListView({ onNew }: { onNew?: () => void }) {
   useEffect(() => {
     load();
   }, []);
+
+  useLiveRefresh(() => {
+    load();
+  });
 
   const download = async (range: "day" | "week" | "month" | "quarter" | "year" | "all") => {
     setDownloading(range);

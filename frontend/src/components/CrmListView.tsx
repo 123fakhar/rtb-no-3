@@ -2,6 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { clearTabCache } from "@/lib/tabCache";
+import { clearDashboardCache } from "@/lib/dashboardData";
+import { useLiveRefresh } from "@/lib/liveRefresh";
 import { useAuth } from "@/context/AuthContext";
 import {
   Search,
@@ -34,8 +37,8 @@ export function CrmListView({
   const [total, setTotal] = useState(0);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
-  const loadEntries = async () => {
-    setLoading(true);
+  const loadEntries = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const q = new URLSearchParams({
         page: String(page),
@@ -62,6 +65,10 @@ export function CrmListView({
     loadEntries();
   }, [debouncedSearch, statusFilter, page]);
 
+  useLiveRefresh(() => {
+    loadEntries(true);
+  });
+
   useEffect(() => {
     if (!isAdmin) return;
     apiRequest<{ buyers: { id: string; name: string }[] }>("/api/buyers")
@@ -77,6 +84,8 @@ export function CrmListView({
         method: "PATCH",
         body: JSON.stringify({ buyerId }),
       });
+      clearTabCache();
+      clearDashboardCache();
       await loadEntries();
     } catch (err: any) {
       alert(err.message || "Failed to save the buyer");
@@ -92,6 +101,8 @@ export function CrmListView({
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
+      clearTabCache();
+      clearDashboardCache();
       await loadEntries();
     } catch (err: any) {
       alert(err.message || "Failed to update review status");
@@ -154,7 +165,7 @@ export function CrmListView({
           </select>
 
           <button
-            onClick={loadEntries}
+            onClick={() => loadEntries()}
             className="p-2.5 bg-white border border-slate-200/90 rounded-xl hover:bg-slate-50 text-slate-600 shadow-2xs transition-colors"
             title="Refresh"
           >

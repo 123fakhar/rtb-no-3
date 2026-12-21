@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { clearTabCache } from "@/lib/tabCache";
+import { clearDashboardCache } from "@/lib/dashboardData";
 import { useAuth } from "@/context/AuthContext";
 import { Loader2, CheckCircle2, FileText, ArrowRight } from "lucide-react";
 
@@ -98,6 +100,8 @@ export function CrmFormView({ onSuccess }: CrmFormViewProps) {
           comment: comment.trim(),
         }),
       });
+      clearTabCache();
+      clearDashboardCache();
 
       setSubmitted(true);
       setTimeout(() => {

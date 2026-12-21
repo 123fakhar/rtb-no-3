@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { useLiveRefresh } from "@/lib/liveRefresh";
 import { Loader2 } from "lucide-react";
 import { SalesTrend } from "./SalesTrend";
 
@@ -33,13 +34,13 @@ export function PerformanceCharts({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadTrends = useCallback((silent = false) => {
     const params = new URLSearchParams({ tzOffset: String(new Date().getTimezoneOffset()) });
     if (campaignId) params.set("campaignId", campaignId);
     if (showFilters && userId) params.set("userId", userId);
     if (did) params.set("did", did);
-    setLoading(true);
-    apiRequest<Trends>(`/api/crm/trends?${params.toString()}`)
+    if (!silent) setLoading(true);
+    return apiRequest<Trends>(`/api/crm/trends?${params.toString()}`)
       .then((res) => {
         setData(res);
         setError(null);
@@ -47,6 +48,14 @@ export function PerformanceCharts({
       .catch((err) => setError(err.message || "Could not load sales"))
       .finally(() => setLoading(false));
   }, [campaignId, userId, did, showFilters]);
+
+  useEffect(() => {
+    loadTrends();
+  }, [loadTrends]);
+
+  useLiveRefresh(() => {
+    loadTrends(true);
+  });
 
   return (
     <div className={embedded ? "space-y-4" : "p-6 md:p-10 max-w-7xl mx-auto space-y-6"}>

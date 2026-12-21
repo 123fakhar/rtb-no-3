@@ -103,12 +103,7 @@ function enumerateBuckets(from: Date, to: Date, tzOffsetMin: number, hourly: boo
   return keys;
 }
 
-const salesCache = new Map<string, { at: number; data: { sold: number; pending: number; approved: number; rejected: number } }>();
-
 async function salesInRange(from: Date, to: Date) {
-  const key = `${Math.floor(from.getTime() / 60000)}|${Math.floor(to.getTime() / 60000)}`;
-  const hit = salesCache.get(key);
-  if (hit && Date.now() - hit.at < 30_000) return hit.data;
   const rows = withoutSheetDuplicates((await prisma.crmEntry.findMany({
     where: {
       kind: "SALE",
@@ -132,7 +127,6 @@ async function salesInRange(from: Date, to: Date) {
     } else if (entry.status === "PENDING") data.pending += 1;
     else if (entry.status === "REJECTED") data.rejected += 1;
   }
-  salesCache.set(key, { at: Date.now(), data });
   return data;
 }
 

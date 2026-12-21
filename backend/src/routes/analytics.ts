@@ -34,6 +34,10 @@ function dashboardCacheKey(query: DashboardQuery) {
   ].join("|");
 }
 
+export function clearDashboardCache() {
+  dashboardCache.clear();
+}
+
 function loadDashboard(query: DashboardQuery) {
   const key = dashboardCacheKey(query);
   const hit = dashboardCache.get(key);

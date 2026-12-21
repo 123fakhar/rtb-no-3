@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import { putCache, takeCache } from "@/lib/tabCache";
+import { useLiveRefresh } from "@/lib/liveRefresh";
 import {
   BarChart,
   Bar,
@@ -41,8 +42,8 @@ export function CrmAnalyticsView() {
   const [loading, setLoading] = useState(() => takeCache("crm-analytics") == null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    apiRequest<{
+  const loadAnalytics = useCallback(() => {
+    return apiRequest<{
       totals: any;
       agentPerformance: any[];
       agents?: any[];
@@ -57,6 +58,14 @@ export function CrmAnalyticsView() {
       .catch((err) => setError(err.message || "Could not load CRM analytics"))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadAnalytics();
+  }, [loadAnalytics]);
+
+  useLiveRefresh(() => {
+    loadAnalytics();
+  });
 
   if (error && !data) {
     return <div className="p-10 text-sm text-rose-700">{error}</div>;
