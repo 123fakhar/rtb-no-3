@@ -26,7 +26,7 @@ function phoneKey(value) {
 function campaignBucket(raw) {
   const text = String(raw || "").toLowerCase();
   if (text.includes("service")) return "Home Services";
-  if (text.includes("auto")) return "Auto Insurance";
+  if (text.includes("auto") || text.includes("allian")) return "Auto Insurance";
   if (text.includes("warranty")) return "Home Warranty";
   if (text.includes("home")) return "Home Insurance";
   if (text.includes("plumb")) return "Plumbing";
@@ -115,10 +115,8 @@ async function main() {
   });
   const seen = new Map();
   const exactTimes = new Set();
-  const bookTimesAll = [];
   for (const entry of existing) {
     exactTimes.add(entry.createdAt.toISOString());
-    bookTimesAll.push(entry.createdAt.getTime());
     const phone = phoneKey(entry.customerNumber);
     if (!phone) continue;
     const list = seen.get(phone) || [];
@@ -134,7 +132,7 @@ async function main() {
     const times = seen.get(row.phone) || [];
     const wall = row.when.getTime();
     const asPkt = wall - 5 * 60 * 60 * 1000;
-    if (exactTimes.has(row.when.toISOString()) || near(times, wall, 2 * 60 * 1000) || near(times, asPkt, 2 * 60 * 1000) || near(bookTimesAll, wall, 2 * 60 * 1000)) {
+    if (exactTimes.has(row.when.toISOString()) || near(times, wall, 2 * 60 * 1000) || near(times, asPkt, 2 * 60 * 1000)) {
       skipped += 1;
       continue;
     }
