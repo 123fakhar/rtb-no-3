@@ -7,6 +7,53 @@ import { trackdriveDetailPairs } from "../providers/generic";
 import type { ParamPair, ProviderResult } from "../providers/types";
 import { reviewedBuyerBlocksForPhone } from "./sale";
 
+/** Stop sending once this buyer has reached its billable cap for the buyer's local day. */
+async function dailyBillableCapReason(rtbConfig: RtbConfig): Promise<string | null> {
+  const extra = (rtbConfig.extra as Record<string, unknown>) ?? {};
+  const cap = Number(extra.dailyBillableCap);
+  if (!Number.isFinite(cap) || cap <= 0) return null;
+  const hours = extra.hours && typeof extra.hours === "object" ? (extra.hours as { timezone?: unknown }) : null;
+  const timeZone = typeof hours?.timezone === "string" && hours.timezone.trim() ? hours.timezone.trim() : "America/Los_Angeles";
+  const start = zonedDayStart(timeZone);
+  const [sold, approved] = await Promise.all([
+    prisma.lead.findMany({
+      where: { buyerId: rtbConfig.buyerId, status: "SOLD", updatedAt: { gte: start } },
+      select: { phone: true },
+    }),
+    prisma.crmEntry.findMany({
+      where: { buyerId: rtbConfig.buyerId, kind: "SALE", status: "APPROVED", reviewedAt: { gte: start } },
+      select: { customerNumber: true },
+    }),
+  ]);
+  const phones = new Set<string>();
+  for (const row of sold) phones.add(row.phone.replace(/\D/g, "").slice(-10));
+  for (const row of approved) phones.add(row.customerNumber.replace(/\D/g, "").slice(-10));
+  if (phones.size < cap) return null;
+  return `Daily cap reached (${cap} billables)`;
+}
+
+function zonedDayStart(timeZone: string, now = new Date()): Date {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(now)
+      .map((part) => [part.type, part.value]),
+  );
+  const hour = parts.hour === "24" ? 0 : Number(parts.hour);
+  const localAsUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), hour, Number(parts.minute), Number(parts.second));
+  const offset = localAsUtc - now.getTime();
+  const midnightAsUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), 0, 0, 0);
+  return new Date(midnightAsUtc - offset);
+}
+
 /** Shown when an admin has already accepted this lead for the same buyer. */
 export const ALREADY_SOLD_MESSAGE = "You already made a sale on this lead to this buyer";
 export const ALREADY_SOLD_CODE = "ALREADY_SOLD";
@@ -38,11 +85,23 @@ export async function executePing(input: PingInput) {
   }
 
   const adapter = getProvider(rtbConfig.provider);
+  const capReason = await dailyBillableCapReason(rtbConfig);
 
   const started = Date.now();
   let result: ProviderResult;
 
-  try {
+  if (capReason) {
+    result = {
+      accepted: false,
+      bid: null,
+      trackingNumber: null,
+      rejectReason: capReason,
+      requestUrl: rtbConfig.baseUrl || "",
+      requestBody: null,
+      responseBody: { error: capReason },
+      httpStatus: 429,
+    };
+  } else try {
     const built = adapter.buildRequest({
       provider: rtbConfig.provider,
       method: rtbConfig.method,

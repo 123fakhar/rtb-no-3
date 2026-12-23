@@ -90,6 +90,15 @@ export function createGenericAdapter(opts: {
       }
 
       if (ctx.provider === "ringba") {
+        const closed = mojaClosedReason(ctx.extra);
+        if (closed) throw new Error(closed);
+        const state = ctx.lead.state && ctx.lead.state !== "undefined" ? ctx.lead.state.trim().toUpperCase() : "";
+        const allowed = Array.isArray(ctx.extra.states)
+          ? ctx.extra.states.map((item) => String(item).trim().toUpperCase())
+          : [];
+        if (allowed.length > 0 && !allowed.includes(state)) {
+          throw new Error(state ? `State ${state} is not accepted` : "State is required");
+        }
         const caller = e164Phone(ctx.lead.phone);
         const cidIndex = pairs.findIndex((pair) => pair.key.toLowerCase() === "cid");
         if (caller) {
@@ -365,15 +374,18 @@ export const interpretCallisto: Interpret = (body, httpStatus) => {
 
 const WEEKDAY: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
-/** Home D15 is closed outside the buyer's Eastern Time window. Auto is 24/7 and has no windows. */
+/** Closed outside the buyer's hours window. Existing Moja and ACA windows stay on Eastern Time unless a timezone is set. */
 function mojaClosedReason(extra: Record<string, unknown>): string | null {
   const hours = extra.hours;
   if (!hours || typeof hours !== "object") return null;
   const windows = (hours as { windows?: unknown }).windows;
   if (!Array.isArray(windows) || windows.length === 0) return null;
+  const timeZone = typeof (hours as { timezone?: unknown }).timezone === "string" && (hours as { timezone: string }).timezone.trim()
+    ? (hours as { timezone: string }).timezone.trim()
+    : "America/New_York";
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
+      timeZone,
       weekday: "short",
       hour: "2-digit",
       minute: "2-digit",
