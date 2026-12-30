@@ -30,6 +30,7 @@ import { ManagerCampaignsView } from "@/components/ManagerCampaignsView";
 import { PerformanceCharts } from "@/components/PerformanceCharts";
 import { BrandLogo } from "@/components/BrandLogo";
 import { DuroodPopup } from "@/components/DuroodPopup";
+import { IshaPrayerPopup } from "@/components/IshaPrayerPopup";
 import { TabPane } from "@/components/TabPane";
 import { apiRequest } from "@/lib/api";
 import { emptyFilters, prefetchDashboard } from "@/lib/dashboardData";
@@ -339,6 +340,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen kukie-bg flex relative">
       <DuroodPopup />
+      <IshaPrayerPopup />
       {/* Sidebar */}
       <Sidebar currentTab={currentTab} onTabChange={goToTab} />
 
