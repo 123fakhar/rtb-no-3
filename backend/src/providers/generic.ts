@@ -192,6 +192,16 @@ export function createGenericAdapter(opts: {
           if (/^[A-Z]{2}$/.test(state)) pairs.push({ key: "state", value: state });
           if (sub) pairs.push({ key: "subid", value: sub });
           pairs.push({ key: "pstn", value: "true" });
+        } else if (integration === "direct-22") {
+          // These bids use the posted query string and a direct phone number.
+          const caller = tenDigitPhone(ctx.lead.phone);
+          const postal = postalCode(ctx.lead.zip);
+          const state = ctx.lead.state && ctx.lead.state !== "undefined" ? ctx.lead.state.trim().toUpperCase() : "";
+          pairs.length = 0;
+          if (caller.length === 10) pairs.push({ key: "CallerId", value: caller });
+          if (/^[A-Z]{2}$/.test(state)) pairs.push({ key: "InboundStateCode", value: state });
+          if (postal) pairs.push({ key: "InboundZipCode", value: postal });
+          pairs.push({ key: "pstn", value: "true" });
         } else if (integration === "1800ins-auto" || integration === "1800ins-home") {
           // 1-800-Insurance: CallerId is 10 digits with no country code.
           const caller = tenDigitPhone(ctx.lead.phone);
